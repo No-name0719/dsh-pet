@@ -20,6 +20,7 @@ import { packageVersion } from '../standalone/check.ts';
 import { createStandaloneContext, type RegisteredRoute } from '../standalone/context.ts';
 import { configPathsFor } from '../standalone/options.ts';
 import { createRequestSecurity } from '../standalone/request-security.ts';
+import { writeStandaloneRuntime } from '../standalone/runtime-state.ts';
 
 import { installDesktopAuth, type DesktopSession } from './desktop-auth.ts';
 import { startRouter } from './router.ts';
@@ -137,6 +138,20 @@ async function boot(): Promise<void> {
   const origin = `http://127.0.0.1:${port}`;
   log(`本机服务 ${origin}`);
 
+  // 把端口与令牌写进本机运行时状态：DSH 侧的插件读它，就能把工作状态转发到这只桌宠。
+  // 写失败只降级为「没有 DSH 联动」，不影响独立运行。
+  let releaseRuntime: (() => void) | undefined;
+  try {
+    releaseRuntime = writeStandaloneRuntime(dshHomeDir(), {
+      port,
+      token: security.token,
+      settingsUrl: security.authenticatedUrl(origin),
+      pluginRoot: packageRoot,
+    });
+  } catch (error) {
+    log(`写运行时状态失败（DSH 联动不可用）：${error instanceof Error ? error.message : String(error)}`);
+  }
+
   // 先把「我自己就是应用」告诉插件，再 apply：apply 内部据此短路 spawn 与下载
   process.env.DSH_PET_IN_PROCESS = '1';
   process.env.DSH_PET_APP_MODE = '1';
@@ -180,6 +195,8 @@ async function boot(): Promise<void> {
 
   app.on('second-instance', () => log('已有一个实例在运行，忽略本次启动'));
   app.on('will-quit', () => {
+    // 先撤掉运行时状态：DSH 侧下一次读不到就停止转发，不会把请求打到已退出的端口。
+    releaseRuntime?.();
     // 退出前把最后一批日志刷出去（定时器最多 1s，这里显式补一次）
     void logger.flush();
     logger.dispose();

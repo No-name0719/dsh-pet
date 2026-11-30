@@ -6,15 +6,21 @@
  * @module dsh-pet/src/host/plugin/work-status-bridge
  */
 import type { HostSetup } from './setup.ts';
+import type { Forwarder } from './forward.ts';
 
-/** 工作状态桥的输入：轮询快照、工作状态 store，以及判定「外部槽」用的哨兵会话 id。 */
-export type WorkStatusBridgeInput = Pick<HostSetup, 'state' | 'workStatus' | 'EXTERNAL_WORK_SESSION'>;
+/**
+ * 工作状态桥的输入：轮询快照、工作状态 store，以及判定「外部槽」用的哨兵会话 id。
+ * `forward` 只在 DSH 侧、且独立桌宠正在运行时存在：它把同一份快照镜像给独立桌宠。
+ */
+export type WorkStatusBridgeInput = Pick<HostSetup, 'state' | 'workStatus' | 'EXTERNAL_WORK_SESSION'> & {
+  forward?: Forwarder;
+};
 
 /**
  * 创建工作状态桥。
  */
 export function createWorkStatusBridge(deps: WorkStatusBridgeInput) {
-  const { state, workStatus, EXTERNAL_WORK_SESSION } = deps;
+  const { state, workStatus, EXTERNAL_WORK_SESSION, forward } = deps;
   // 工作状态快照写进 S：内容真的变了才写（每次写都推进 counter，前端据此重播档位动画）。
   // 只压「距上次写入不足 WORK_STATE_GAP_MS 的 working → result」——工具秒回时会来回切十几次，
   // 每切一次前端就把片段从第 0 帧重播；反向不压（开工迟到比多换一次片更糟），终态不压。
@@ -56,6 +62,8 @@ export function createWorkStatusBridge(deps: WorkStatusBridgeInput) {
     // 外部槽（`api`）不是真实 DSH 会话：这里写成 null，客户端才不会把气泡做成一个点了没反应的入口。
     const sessionId = snap.sessionId === null || snap.sessionId === EXTERNAL_WORK_SESSION ? null : snap.sessionId;
     state.writeSection('workStatus', { state: snap.state, task: snap.task, sessionId });
+    // DSH 侧没有桌面窗口时，把同一份快照镜像给独立桌宠；空闲（null）时由转发器清掉外部槽。
+    forward?.workStatus({ state: snap.state, task: snap.task });
   };
 
   /** 停掉挂起的补写定时器（插件卸载时调用）。 */

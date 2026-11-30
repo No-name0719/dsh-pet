@@ -22,6 +22,7 @@ import { createSessionNotify } from './plugin/session-notify.ts';
 import { createPetLookup } from './plugin/pet-lookup.ts';
 import { createDownloadReport } from './plugin/download-report.ts';
 import { createWorkStatusBridge } from './plugin/work-status-bridge.ts';
+import { createForwarder } from './plugin/forward.ts';
 import { registerTodoReminders } from './plugin/todo-reminders.ts';
 import { DEEPSEEK_OFFICIAL_PROVIDER_ID } from './balance/providers/deepseek-official.ts';
 import { ensureDeepseekAsrProvider } from './voice/builtin-deepseek-asr.ts';
@@ -63,7 +64,17 @@ export function apply(ctx: any): void {
     EXTERNAL_WORK_SESSION,
     nextExternalWorkSeq,
   } = setup;
-  const workStatusBridge = createWorkStatusBridge({ state, workStatus, EXTERNAL_WORK_SESSION });
+  // 独立桌宠正在跑时，DSH 侧只当「状态源」：把工作状态转发过去，自己不再拉桌面窗口，
+  // 也不重复跑碎碎念 / 余额 / 待办提醒（那些归独立进程）。设 DSH_PET_FORWARD=0 可强制本进程自带窗口。
+  const forwarder =
+    process.env.DSH_PET_FORWARD === '0' || 'standaloneAi' in ctx ? undefined : createForwarder(configPaths);
+  if (forwarder !== undefined) {
+    // 上一次 DSH 退出（或异常终止）可能在外部槽留下「最后一档」；挂载时先清一次再开始转发。
+    forwarder.workStatus({ state: null, task: null });
+    // 插件卸载或 DSH 正常退出时清空独立桌宠的外部槽，免得它一直停在最后一档。
+    ctx.effect(() => () => forwarder.workStatus({ state: null, task: null }));
+  }
+  const workStatusBridge = createWorkStatusBridge({ state, workStatus, EXTERNAL_WORK_SESSION, forward: forwarder });
   const { publishWorkStatus, stopWorkStatusFlush } = workStatusBridge;
   const downloadReport = createDownloadReport({
     EXTERNAL_WORK_SESSION,
@@ -225,41 +236,45 @@ export function apply(ctx: any): void {
     workStatus,
   });
 
-  registerBalanceCommand({ ctx, effectivePetList, refreshBalance, sleep, sleepRefusalText });
+  // 转发模式（DSH 侧 + 独立桌宠在跑）下这些能力归独立进程：这里再跑一遍会重复碎碎念、
+  // 重复查余额、重复弹待办提醒，命令也会作用在一个没有窗口的宿主上。只保留会话监听与转发。
+  if (forwarder === undefined) {
+    registerBalanceCommand({ ctx, effectivePetList, refreshBalance, sleep, sleepRefusalText });
 
-  registerLoops({
-    ctx,
-    balancePeriodSec,
-    configPaths,
-    lastWhisperAt,
-    lock,
-    log,
-    pageVisibility: setup.pageVisibility,
-    publishWhisper,
-    publishSleepTalk,
-    refreshBalance,
-    sleep,
-    standaloneAiPolicy,
-    whisperPeriodSec,
-  });
+    registerLoops({
+      ctx,
+      balancePeriodSec,
+      configPaths,
+      lastWhisperAt,
+      lock,
+      log,
+      pageVisibility: setup.pageVisibility,
+      publishWhisper,
+      publishSleepTalk,
+      refreshBalance,
+      sleep,
+      standaloneAiPolicy,
+      whisperPeriodSec,
+    });
 
-  registerPetCommand({ ctx, effectivePetList, petDisplayName, resolveActivePetId, setActivePetId });
+    registerPetCommand({ ctx, effectivePetList, petDisplayName, resolveActivePetId, setActivePetId });
 
-  registerChatCommand({ ctx, chatWithPet, log, publishWhisper, resolveActivePetId, sleep, sleepRefusalText });
+    registerChatCommand({ ctx, chatWithPet, log, publishWhisper, resolveActivePetId, sleep, sleepRefusalText });
 
-  // 待办提醒：随插件生命周期起停；锁被第三方持有时由 pickReminderSpeaker 跳过该宠物。
-  // 播报开关现读现用：改配置后下一次提醒即生效，不必重启。
-  registerTodoReminders({
-    ctx,
-    effectivePetList,
-    isVoiceTodoEnabled: () => readAllConfig(configPaths).main?.voiceTodoEnabled === true,
-    lock,
-    log,
-    sleep,
-    state,
-    todos,
-    waiterCount: () => state.waiterCount(),
-  });
+    // 待办提醒：随插件生命周期起停；锁被第三方持有时由 pickReminderSpeaker 跳过该宠物。
+    // 播报开关现读现用：改配置后下一次提醒即生效，不必重启。
+    registerTodoReminders({
+      ctx,
+      effectivePetList,
+      isVoiceTodoEnabled: () => readAllConfig(configPaths).main?.voiceTodoEnabled === true,
+      lock,
+      log,
+      sleep,
+      state,
+      todos,
+      waiterCount: () => state.waiterCount(),
+    });
+  }
 
   registerLifecycle({
     ctx,
@@ -272,6 +287,7 @@ export function apply(ctx: any): void {
     stopWorkStatusFlush,
   });
 
-  // 路由就绪后拉起桌面 Helper（Electron 缺失时仅告警，不影响 DSH 与浏览器 overlay）
-  startHelper();
+  // 路由就绪后拉起桌面 Helper（Electron 缺失时仅告警，不影响 DSH 与浏览器 overlay）。
+  // 转发模式下窗口由独立桌宠负责，这里不再拉起，避免双开。
+  if (forwarder === undefined) startHelper();
 }
