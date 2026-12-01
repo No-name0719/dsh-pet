@@ -299,6 +299,9 @@ function createWindows({
       frame: false,
       alwaysOnTop: true,
       skipTaskbar: true,
+      // Windows：tool 窗口会带上 WS_EX_TOOLWINDOW，任务栏和 Nexus 这类 dock 都不会收录它。
+      // skipTaskbar 只是 ITaskbarList::DeleteTab（一次性），shell 重建后按钮会回来，挡不住 dock。
+      ...(process.platform === 'win32' ? { type: 'toolbar' } : {}),
       // 任务栏按钮万一还是冒出来（唤醒后重建），至少显示宠物图标而不是 Electron 默认原子图
       icon: path.join(helperDir, '..', '..', 'assets', 'logo.png'),
       resizable: false,
