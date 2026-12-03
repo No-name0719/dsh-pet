@@ -29,13 +29,15 @@ import { petsScript } from './settings-page/script/pets.ts';
 import { widgetsScript } from './settings-page/script/widgets.ts';
 import { settingsPage } from './settings-page/chrome.ts';
 import { settingsStyle } from './settings-page/style.ts';
+import { watchScript } from './settings-page/script/watch.ts';
+import { DEFAULT_WATCH_CONFIG, MAX_INTERVAL_SEC, MAX_SIDE_PX, MIN_INTERVAL_SEC, MIN_SIDE_PX } from './watch/config.ts';
 
 export { settingsPage, settingsStyle };
 
 /** 头像长边上限：与 client/settings/avatar-upload.ts 的 AVATAR_MAX_SIDE 对齐；页面脚本 import 不到，由测试钉住。 */
 export const AVATAR_MAX_SIDE_PX = 512;
 
-/** 整页脚本：公共层 + 控件 + 头像 + 宠物/全局/AI 三个面板 + 模型选择 + 启动。 */
+/** 整页脚本：公共层 + 控件 + 头像 + 宠物/全局/AI 三个面板 + 模型选择 + 看屏幕 + 启动。 */
 export const settingsScript = [
   '(function () {',
   coreScript(ROUTE_SEGMENT, {
@@ -62,6 +64,13 @@ export const settingsScript = [
   globalsScript(),
   modelPickerScript(),
   aiScript(),
+  watchScript({
+    minIntervalSec: MIN_INTERVAL_SEC,
+    maxIntervalSec: MAX_INTERVAL_SEC,
+    minSide: MIN_SIDE_PX,
+    maxSide: MAX_SIDE_PX,
+    defaults: DEFAULT_WATCH_CONFIG,
+  }),
   bootScript(),
   'boot();',
   '})();',

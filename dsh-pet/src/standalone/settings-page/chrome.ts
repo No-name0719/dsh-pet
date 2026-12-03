@@ -45,6 +45,7 @@ export const settingsPage = `<!doctype html>
 <p id="privacy" class="fineprint">所有配置与密钥仅保存在当前机器。</p>
 <div class="footer"><p class="status" id="status" role="status" aria-live="polite">正在读取本机设置…</p><button id="save" class="btn primary" type="submit" disabled>保存</button></div>
 </form>
+<div id="watch-card"></div>
 </div>
 </section>
 <section class="panel" id="panel-chat" role="tabpanel" aria-labelledby="tab-chat">
