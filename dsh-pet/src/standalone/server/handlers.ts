@@ -9,7 +9,11 @@ import { publicSettings, validateSettings, type StandaloneSettingsService } from
 import { type IncomingMessage, type ServerResponse } from 'node:http';
 import { rejectRequest } from '../request-security.ts';
 import type { ModelDiscoveryInput } from '../ai-provider/types.ts';
+import type { ScreenWatchService } from '../watch/service.ts';
 import { sendJson } from './respond.ts';
+
+/** 写操作的一分钟窗口上限：设置保存与看屏幕配置共用同一条口径。 */
+const WRITES_PER_MINUTE = 20;
 
 /** 读完请求体并解析成 JSON；空体当作空对象。 */
 async function readJsonBody(req: IncomingMessage): Promise<unknown> {
@@ -57,7 +61,7 @@ export function settingsHandler(
     }
     count += 1;
     // 保存是重操作，按一分钟窗口限流，避免设置页反复重试打爆磁盘。
-    if (count > 20) {
+    if (count > WRITES_PER_MINUTE) {
       rejectRequest(res, 429, '保存过于频繁，请稍后再试');
       return;
     }
@@ -145,6 +149,80 @@ export function balanceHandler(
       sendJson(res, 200, await ai.queryBalance());
     } catch {
       sendJson(res, 200, { ok: false, provider: '', reason: 'fetch-error', message: '余额查询失败' });
+    }
+  };
+}
+
+/**
+ * 创建看屏幕配置的处理器（GET 读配置与状态，POST 存配置）。
+ *
+ * 配置里没有任何秘密，所以响应原样回整份配置；状态只含时刻、宠物 id 与最近那句话。
+ * @param watch - 看屏幕服务；缺省表示当前模式没有这项能力。
+ * @returns 处理请求的异步函数。
+ */
+export function watchHandler(
+  watch: ScreenWatchService | undefined,
+): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  let windowStart = Date.now();
+  let count = 0;
+  return async (req, res) => {
+    if (!watch) {
+      rejectRequest(res, 503, '当前模式不支持看屏幕');
+      return;
+    }
+    if (req.method === 'GET') {
+      sendJson(res, 200, { ok: true, config: watch.getConfig(), status: watch.status() });
+      return;
+    }
+    if (req.method !== 'POST') {
+      rejectRequest(res, 405, '仅支持 GET 或 POST');
+      return;
+    }
+    if (Date.now() - windowStart >= 60000) {
+      windowStart = Date.now();
+      count = 0;
+    }
+    count += 1;
+    if (count > WRITES_PER_MINUTE) {
+      rejectRequest(res, 429, '保存过于频繁，请稍后再试');
+      return;
+    }
+    if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+      rejectRequest(res, 415, '请使用 JSON 保存配置');
+      return;
+    }
+    try {
+      const config = watch.saveConfig(await readJsonBody(req));
+      sendJson(res, 200, { ok: true, config, status: watch.status() });
+    } catch {
+      rejectRequest(res, 400, '配置未保存：请检查间隔（60 秒–1 天）与截图长边（320–2560）');
+    }
+  };
+}
+
+/**
+ * 创建「立刻看一眼」的处理器（POST，无请求体）。
+ *
+ * 失败也回 200：结论里的 ok / reason 才是结果，HTTP 状态只表达「请求能不能处理」。
+ * @param watch - 看屏幕服务；缺省表示当前模式没有这项能力。
+ * @returns 处理请求的异步函数。
+ */
+export function watchLookHandler(
+  watch: ScreenWatchService | undefined,
+): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  return async (req, res) => {
+    if (req.method !== 'POST') {
+      rejectRequest(res, 405, '仅支持 POST');
+      return;
+    }
+    if (!watch) {
+      sendJson(res, 200, { ok: false, reason: 'unsupported', message: '当前模式不支持看屏幕' });
+      return;
+    }
+    try {
+      sendJson(res, 200, { ...(await watch.lookNow()), status: watch.status() });
+    } catch {
+      sendJson(res, 200, { ok: false, reason: 'generate-error', message: '看屏幕失败', status: watch.status() });
     }
   };
 }

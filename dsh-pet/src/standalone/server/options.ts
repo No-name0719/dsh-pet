@@ -8,6 +8,7 @@
 import { type RegisteredRoute, type StandaloneLogger } from '../context.ts';
 import { type RequestSecurity } from '../request-security.ts';
 import { type StandaloneSettingsService } from '../settings.ts';
+import { type ScreenWatchService } from '../watch/service.ts';
 
 /** 默认监听端口。 */
 export const DEFAULT_STANDALONE_PORT = 3080;
@@ -31,6 +32,8 @@ export interface StandaloneServerOptions {
   security?: RequestSecurity;
   /** 设置服务。 */
   ai?: StandaloneSettingsService;
+  /** 看屏幕服务；缺省表示当前模式没有这项能力。 */
+  watch?: ScreenWatchService;
   /** 正文读取时限，仅供超时测试覆盖。 */
   bodyTimeoutMs?: number;
 }

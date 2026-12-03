@@ -24,6 +24,10 @@ import { writeStandaloneRuntime } from '../standalone/runtime-state.ts';
 
 import { installDesktopAuth, type DesktopSession } from './desktop-auth.ts';
 import { startRouter } from './router.ts';
+import { createElectronScreenCapture } from './screen-capture.ts';
+import { createBroadcastSay } from '../standalone/watch/say.ts';
+import { createWatchPlan } from '../standalone/watch/plan.ts';
+import { createScreenWatch } from '../standalone/watch/service.ts';
 import { ROUTE_SEGMENT } from '../shared/constants.ts';
 
 /**
@@ -121,6 +125,8 @@ async function boot(): Promise<void> {
 
   const routes: RegisteredRoute[] = [];
   let port = 0;
+  // 本机服务的源地址：抓屏投喂（看屏幕）要等端口定下来才知道往哪发
+  let origin = '';
 
   // 与 CLI 同一套安全模型：令牌只经「配置页地址的 #token=」递给浏览器，不进日志
   const security = createRequestSecurity();
@@ -133,9 +139,18 @@ async function boot(): Promise<void> {
     authenticatedUrl: security.authenticatedUrl,
   });
 
-  const server = await startRouter(routes, { security, ai, log, status, landingPage });
+  // 看屏幕：抓屏只有应用进程有（desktopCapturer），生成走这只桌宠自己配置的模型
+  const watch = createScreenWatch({
+    home: dshHomeDir(),
+    logger,
+    capture: createElectronScreenCapture(),
+    plan: createWatchPlan({ home: dshHomeDir(), logger, ctx: context.ctx, root: packageRoot }),
+    say: createBroadcastSay({ origin: () => origin, token: () => security.token }),
+  });
+
+  const server = await startRouter(routes, { security, ai, watch, log, status, landingPage });
   port = server.port;
-  const origin = `http://127.0.0.1:${port}`;
+  origin = `http://127.0.0.1:${port}`;
   log(`本机服务 ${origin}`);
 
   // 把端口与令牌写进本机运行时状态：DSH 侧的插件读它，就能把工作状态转发到这只桌宠。
@@ -166,6 +181,9 @@ async function boot(): Promise<void> {
 
   apply(context.ctx);
   log(`apply() 完成：routes=${routes.length} 失败=${context.failures.length}`);
+  // 路由与状态仓就位后再启动看屏幕：第一拍就要能选出宠物
+  watch.start();
+  log(`看屏幕：${watch.status().enabled ? '已开启' : '已关闭'}（设置页可单独开关）`);
 
   // helper 读它决定建几个窗口；读不到时它会回落到单个默认窗口，首帧再由渲染端自校正
   process.env.DSH_PET_PETS = JSON.stringify(desktopPets());
@@ -195,6 +213,8 @@ async function boot(): Promise<void> {
 
   app.on('second-instance', () => log('已有一个实例在运行，忽略本次启动'));
   app.on('will-quit', () => {
+    // 先停看屏幕的定时器：退出过程中不该再发起抓屏与模型请求
+    watch.stop();
     // 先撤掉运行时状态：DSH 侧下一次读不到就停止转发，不会把请求打到已退出的端口。
     releaseRuntime?.();
     // 退出前把最后一批日志刷出去（定时器最多 1s，这里显式补一次）

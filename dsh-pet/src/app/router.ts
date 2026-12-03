@@ -18,6 +18,8 @@ import {
   modelsHandler,
   settingsHandler,
   testHandler,
+  watchHandler,
+  watchLookHandler,
   type StandaloneServerOptions,
 } from '../standalone/server.ts';
 import { sendIcon } from '../standalone/server/respond.ts';
@@ -29,6 +31,8 @@ import { settingsPage, settingsScript, settingsStyle } from '../standalone/setti
 interface RouterDeps {
   security: RequestSecurity;
   ai?: StandaloneServerOptions['ai'];
+  /** 看屏幕服务；缺省表示当前模式没有这项能力。 */
+  watch?: StandaloneServerOptions['watch'];
   log(message: string): void;
   status(port: number): unknown;
   landingPage(port: number): string;
@@ -56,6 +60,8 @@ export function startRouter(
     '/standalone-ai/test': tester,
     '/standalone-ai/models': models,
     '/standalone-ai/balance': balance,
+    '/standalone-ai/watch': watchHandler(deps.watch),
+    '/standalone-ai/watch/look': watchLookHandler(deps.watch),
   };
   let boundPort = 0;
 

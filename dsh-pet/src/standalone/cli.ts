@@ -23,6 +23,9 @@ import { createStandaloneLogger } from './logger.ts';
 import { configPathsFor, describePets, isDesktopVisible, parseArgs, USAGE } from './options.ts';
 import { listenStandaloneServer } from './server.ts';
 import { serviceLabel } from './services.ts';
+import { createBroadcastSay } from './watch/say.ts';
+import { createWatchPlan } from './watch/plan.ts';
+import { createScreenWatch } from './watch/service.ts';
 import { ROUTE_SEGMENT } from '../shared/constants.ts';
 
 /** 启动独立模式：先起服务拿到端口，再 apply。 */
@@ -57,12 +60,22 @@ async function run(logger: StandaloneLogger, options: { port: number }): Promise
     shutdown: (reason) => forwardShutdown(reason),
   });
   // 收尾函数要在服务之后定义（见 forwardShutdown 的说明）。
+  let origin = '';
+  // 看屏幕：CLI 没有屏幕可抓（没有 desktopCapturer），注入面照旧建起来——
+  // 这样设置页能读到「当前模式不支持」而不是看不到这一栏。
+  const watch = createScreenWatch({
+    home,
+    logger,
+    plan: createWatchPlan({ home, logger, ctx: context.ctx, root: packageRoot }),
+    say: createBroadcastSay({ origin: () => origin, token: () => security.token }),
+  });
   const server = await listenStandaloneServer({
     routes,
     logger,
     port: options.port,
     security,
     ai,
+    watch,
     status: () => ({
       name: 'dsh-pet-standalone',
       pid: process.pid,
@@ -74,6 +87,7 @@ async function run(logger: StandaloneLogger, options: { port: number }): Promise
     onShutdown: () => forwardShutdown('POST /shutdown'),
   });
   portRef.value = server.port;
+  origin = `http://127.0.0.1:${server.port}`;
   let releaseRuntime: () => void;
   try {
     releaseRuntime = writeStandaloneRuntime(home, {
@@ -93,7 +107,8 @@ async function run(logger: StandaloneLogger, options: { port: number }): Promise
     if (shuttingDown) return;
     shuttingDown = true;
     logger.info(`收尾（${reason}）…`);
-    // 先释放插件注册的 effect（停 Helper、清周期定时器），再关服务。
+    // 先停看屏幕的定时器与插件注册的 effect（停 Helper、清周期定时器），再关服务。
+    watch.stop();
     try {
       await context.dispose();
     } finally {
@@ -116,6 +131,8 @@ async function run(logger: StandaloneLogger, options: { port: number }): Promise
 
   // 这一句里注册路由表、状态仓与桌面 Helper（含 bridge 管道）。
   apply(context.ctx);
+  // 路由与状态仓就位后再启动看屏幕：第一拍就要能选出宠物。
+  watch.start();
 
   let pets: Record<string, unknown>[] = [];
   let configSource = paths.userFile;
@@ -141,6 +158,9 @@ async function run(logger: StandaloneLogger, options: { port: number }): Promise
     ai.isReady()
       ? '  AI          本机 API 已启用；自动碎碎念遵循设置页开关'
       : '  AI          未配置或未启用，不发送模型请求；右键“打开 AI 设置”后在本机填写',
+    watch.status().supported
+      ? `  看屏幕      ${watch.getConfig().enable ? '已开启' : '已关闭'}（设置页可单独开关）`
+      : '  看屏幕      当前模式不支持：抓屏只在桌面应用里可用',
     ai.getSettings().service === 'custom'
       ? '  余额        自定义服务商没有余额接口；要查余额就把服务商换成 DeepSeek 官方 / opencode Go / commandcode'
       : `  余额        跟随服务商 ${serviceLabel(ai.getSettings().service)}，设置页点「查询余额」取数`,
