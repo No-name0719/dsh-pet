@@ -14,10 +14,18 @@ import { BUILTIN_SERVICES, sameEndpoint } from './services.ts';
 
 /** fetch 的形状，便于测试替换。 */
 export type AiFetch = typeof globalThis.fetch;
-/** 一条纯文本消息。 */
+/** 一张随消息发出的图片：媒体类型与规范 base64（不含 `data:` 前缀）。 */
+export interface AiImagePart {
+  readonly type: 'image';
+  readonly mediaType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
+  readonly data: string;
+}
+/** 一条消息里的一段内容。 */
+export type AiContentPart = { readonly type: 'text'; readonly text: string } | AiImagePart;
+/** 一条消息：只有文本时 content 是字符串，与加入图片前的请求体逐字一致。 */
 export interface AiTextMessage {
   role: 'user' | 'assistant';
-  content: string;
+  content: string | readonly AiContentPart[];
 }
 /** 一次请求的系统提示与消息序列。 */
 export interface AiRequest {
@@ -101,6 +109,41 @@ export function isolatedFetch(settings: Readonly<StandaloneAiSettings>, fetcher:
 }
 
 /**
+ * 一条消息 → OpenAI 兼容的 content：纯文本原样，带图时展开成 text + image_url 两段。
+ *
+ * 图片走 data URL：请求体里自带像素，服务商不必再去取一次外部资源。
+ * assistant 一侧的类型不允许图片段，而这里的图片只可能来自 user（调用方就是这么拼的），
+ * 所以展开后统一断言一次，避免为一个不可达的组合写第二条分支。
+ */
+function openAiMessage(message: AiTextMessage): OpenAI.Chat.Completions.ChatCompletionMessageParam {
+  if (typeof message.content === 'string') return { role: message.role, content: message.content };
+  return {
+    role: message.role,
+    content: message.content.map((part) =>
+      part.type === 'text'
+        ? { type: 'text' as const, text: part.text }
+        : { type: 'image_url' as const, image_url: { url: `data:${part.mediaType};base64,${part.data}` } },
+    ),
+  } as unknown as OpenAI.Chat.Completions.ChatCompletionMessageParam;
+}
+
+/** 一条消息 → Anthropic 的 content：图片用 base64 source，不用 URL 形态。 */
+function anthropicMessage(message: AiTextMessage): Anthropic.MessageParam {
+  if (typeof message.content === 'string') return { role: message.role, content: message.content };
+  return {
+    role: message.role,
+    content: message.content.map((part) =>
+      part.type === 'text'
+        ? { type: 'text' as const, text: part.text }
+        : {
+            type: 'image' as const,
+            source: { type: 'base64' as const, media_type: part.mediaType, data: part.data },
+          },
+    ),
+  } as Anthropic.MessageParam;
+}
+
+/**
  * 按协议调用官方 SDK，产出文本增量与拒绝事件。
  * @param settings - 成品配置。
  * @param request - 规范化后的请求。
@@ -129,7 +172,7 @@ export async function* sdkTextStream(
     const client = new OpenAI({ ...shared, organization: null, project: null, webhookSecret: null });
     const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
       ...(request.system ? [{ role: 'system' as const, content: request.system }] : []),
-      ...request.messages,
+      ...request.messages.map(openAiMessage),
     ];
     const stream = await client.chat.completions.create(
       { model: settings.model, messages, stream: true, max_tokens: settings.maxTokens, n: 1 },
@@ -150,7 +193,7 @@ export async function* sdkTextStream(
     model: settings.model,
     max_tokens: settings.maxTokens,
     system: request.system,
-    messages: request.messages,
+    messages: request.messages.map(anthropicMessage),
     stream: true as const,
     ...(opus ? { thinking: { type: 'adaptive' as const }, output_config: { effort: 'low' as const } } : {}),
   };

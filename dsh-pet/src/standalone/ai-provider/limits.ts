@@ -22,6 +22,25 @@ export const MAX_EVENTS = 4096;
 /** 文本块契约。 */
 export const textBlock = z.object({ type: z.literal('text'), text: z.string().max(MAX_INPUT_CHARS) });
 
+/** 单张图片的 base64 字符上限（≈3 MiB 原始字节）：屏幕截图压到长边一千多像素后远低于它。 */
+export const MAX_IMAGE_BASE64 = 4_000_000;
+
+/**
+ * 图片块契约：只接受四种媒体类型与规范 base64。
+ *
+ * 不收 `data:` 前缀与换行：拼 data URL 是本层的事，调用方只交裸 base64，
+ * 否则同一个值会有两种写法，传输层还得再猜一次。
+ */
+export const imageBlock = z.object({
+  type: z.literal('image'),
+  mediaType: z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']),
+  data: z
+    .string()
+    .min(4)
+    .max(MAX_IMAGE_BASE64)
+    .regex(/^[A-Za-z0-9+/]+={0,2}$/),
+});
+
 /** 消息契约：只保留角色与受限内容。 */
 const messageSchema = z.object({
   role: z.enum(['user', 'assistant']),

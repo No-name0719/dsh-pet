@@ -34,7 +34,9 @@ function normalizeFailure(runtime: AiRuntime, controller: AbortController, error
     return new Error('Standalone AI provider rate limit reached. Please wait.', { cause: error });
   }
   if (error instanceof Error && OWN_MESSAGES.includes(error.message)) return error;
-  runtime.logger.warn('Standalone AI request failed.');
+  // 具体原因只进日志：SDK 的错误正文可能带地址或请求头，回给调用方会泄漏，但不记下来就没法排查
+  // （例如模型不支持读图时，端点回的是 400 而不是空文本）。
+  runtime.logger.warn('Standalone AI request failed: ' + (error instanceof Error ? error.message : String(error)));
   return new Error('Standalone AI request failed. Check the endpoint and model settings.', { cause: error });
 }
 
