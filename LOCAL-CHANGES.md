@@ -11,6 +11,19 @@
 | 无窗口转发 | DSH 侧插件不再自己开窗，只把工作状态转发给独立桌宠                                              | `src/host/plugin/forward.ts`、`work-status-bridge.ts`、`src/host/index.ts`                           |
 | 开机自启   | 托盘开关改写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\DSH-Pet`，不用 Electron 登录项 | `runtime/electron-helper/main/tray.js`                                                               |
 
+## 和 DSH 共存
+
+上游的独立模式跑起来与 DSH 无关，DSH 打开后会另开一个自己的桌宠；本分支让两者共存：
+
+- 独立进程把端口与令牌写进 `$DSH_HOME/dsh-pet/standalone-runtime.json`。DSH 侧插件读到它就不再拉桌面 Helper，只把会话工作状态 `POST` / 空闲 `DELETE` 到 `/dsh-pet-7340/work-status`，动画照常切档。
+- 碎碎念、余额、待办提醒与 `/pet` `/chat` `/balance` 命令留在独立进程，DSH 侧跳过，避免双份碎碎念与重复查询；系统通知仍由 DSH 页面弹出。
+- `DSH_PET_FORWARD=0` 可强制 DSH 回到自己开窗的旧行为。
+
+## 启动与自启
+
+- 启动方式与上游相同：绿色包（Windows `dsh-pet.exe`；Linux `dsh-pet.sh` 或 `dsh-pet.desktop`），或源码 `npm run build` 后 `npm run start:app`（Electron 形态，带看屏幕）/ `npm run standalone`（Node 形态，无抓屏）。
+- 开机自启在托盘右键菜单里开关，只有独立应用形态出现：Windows 写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `DSH-Pet` 项（打包版写 exe、开发态写 exe + 入口），Linux 写 XDG autostart 目录的 `dsh-pet.desktop`，macOS 用系统登录项。
+
 ## 修改
 
 - Windows 下桌宠窗口改成 tool 窗口：不进任务栏、不进 Alt+Tab（`runtime/electron-helper/main/windows.js`）。
