@@ -8,7 +8,30 @@
  */
 
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const autostart = require('./autostart.js');
+
+/**
+ * Windows 开机自启的唯一真源：HKCU Run 里的 DSH-Pet 项（安装时写入的同一个）。
+ *
+ * Electron 的 setLoginItemSettings 在 Windows 只写 exe 路径、不带 app.js，
+ * 登录时拉起的是 Electron 默认欢迎页而不是桌宠；所以这里直接读写这个 Run 项。
+ */
+const AUTOSTART_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+const AUTOSTART_NAME = 'DSH-Pet';
+/** 旧版托盘自启留下的 AUMID 项：只写 exe、会弹欢迎页，读写时顺手清掉。 */
+const LEGACY_AUTOSTART_NAME = 'com.dsh.pet.app';
+
+/**
+ * 当前进程对应的自启命令。
+ *
+ * 开发态 `electron.exe app.js`（process.defaultApp 为真）要带上入口，否则登录时拉起的是
+ * Electron 默认欢迎页；打包应用由 exe 自己启动、没有脚本参数，只写 exe 路径。
+ */
+function autostartCommand() {
+  const entry = process.argv[1];
+  return process.defaultApp && entry ? `"${process.execPath}" "${entry}"` : `"${process.execPath}"`;
+}
 
 /**
  * 造托盘能力。
@@ -85,17 +108,35 @@ function createTray({
   }
 
   // Linux 没有 Electron 登录项实现，自启落在 XDG autostart 目录的一个 .desktop 里；
-  // 其余平台仍用系统登录项。两边的读法都只认系统现状，不另存一份开关状态。
+  // Windows 的自启只认 HKCU Run 项（见 autostartCommand）；macOS 仍用系统登录项。
+  // 各平台都只读系统现状，不另存一份开关状态。
   const usesAutostartFile = process.platform === 'linux';
 
   /** 读系统里的自启状态：系统是唯一真源，不另存配置文件。 */
   function isAutostartOn() {
     if (usesAutostartFile) return autostart.isEnabled();
+    if (process.platform !== 'win32') {
+      try {
+        return app.getLoginItemSettings().openAtLogin === true;
+      } catch (e) {
+        console.error('[dsh-pet-desktop-helper] read login item failed:', String(e && e.message ? e.message : e));
+        return false;
+      }
+    }
     try {
-      return app.getLoginItemSettings().openAtLogin === true;
-    } catch (e) {
-      console.error('[dsh-pet-desktop-helper] read login item failed:', String(e && e.message ? e.message : e));
+      execFileSync('reg', ['query', AUTOSTART_KEY, '/v', AUTOSTART_NAME], { stdio: 'ignore' });
+      return true;
+    } catch {
       return false;
+    }
+  }
+
+  /** 删除一个 Run 项；不存在即已是目标状态，不报错。 */
+  function removeRunEntry(name) {
+    try {
+      execFileSync('reg', ['delete', AUTOSTART_KEY, '/v', name, '/f'], { stdio: 'ignore' });
+    } catch {
+      // 项本来就不存在
     }
   }
 
@@ -115,7 +156,22 @@ function createTray({
       return;
     }
     try {
-      app.setLoginItemSettings({ openAtLogin: !isAutostartOn() });
+      if (process.platform !== 'win32') {
+        app.setLoginItemSettings({ openAtLogin: !isAutostartOn() });
+      } else if (isAutostartOn()) {
+        removeRunEntry(AUTOSTART_NAME);
+        removeRunEntry(LEGACY_AUTOSTART_NAME);
+      } else {
+        // 先清掉只写 exe 的旧项，避免登录时多弹一个 Electron 欢迎页
+        removeRunEntry(LEGACY_AUTOSTART_NAME);
+        execFileSync(
+          'reg',
+          ['add', AUTOSTART_KEY, '/v', AUTOSTART_NAME, '/t', 'REG_SZ', '/d', autostartCommand(), '/f'],
+          {
+            stdio: 'ignore',
+          },
+        );
+      }
     } catch (e) {
       console.error('[dsh-pet-desktop-helper] set login item failed:', String(e && e.message ? e.message : e));
     }
@@ -147,7 +203,7 @@ function createTray({
     if (!pets.length) return null; // 配置里没有任何宠物：没有可切换的对象，不建托盘
     const canQuit = await canQuitSelf();
     // 只给独立应用：bridge 下 helper 由宿主拉起，自己起来会被存活检查判死。
-    // 三个平台都有自己的落地方式：win/mac 用系统登录项，Linux 用 XDG autostart 条目。
+    // 三个平台都有自己的落地方式：Windows 写 HKCU Run 项，macOS 用系统登录项，Linux 用 XDG autostart 条目。
     const canAutostart =
       appMode &&
       !isBridge &&
