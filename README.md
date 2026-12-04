@@ -27,6 +27,8 @@ AI 生成动画的配方     源视频 → 透明动画的管线    运行在 DS
 
 任何人 clone 本仓库，都可以**从零生成自己的桌面宠物**——换角色、换动作、换风格，全流程可复现。
 
+本仓库是上游的本地分支，改动见 **[LOCAL-CHANGES.md](LOCAL-CHANGES.md)**（看屏幕、无窗口转发等）。
+
 ---
 
 ## 快速开始（安装插件）
@@ -297,6 +299,7 @@ AI 提示词 → 绿幕视频 → 透明动画 → 插件，换角色、换动�
 
 ```
 ├── README.md  INSTALL.md  FEATURES.md  MAKE-YOUR-OWN-PET.md  CONFIG.md  API.md  CORDIS.md  openapi.yaml   # 说明 / 安装 / 功能详解 / 宠物制作指南 / 配置 / HTTP 接口 / Cordis 服务 / OpenAPI 规范
+├── LOCAL-CHANGES.md   # 本地分支相对上游的改动与参考来源
 ├── prompts/           # ① 动画生成提示词配方（绿幕规范 + 按秒分解）
 ├── assets/            # 仓库展示用截图
 ├── tools/             # 开发工具：API 调试页、cordis-probe mock 服务商、DPI 探针

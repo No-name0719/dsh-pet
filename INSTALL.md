@@ -27,10 +27,10 @@ dsh --version   # 验证 dsh 命令可用
 
 `--profile <profile>` 指定装进哪个 profile，按你在用的界面填：
 
-| 你在用的界面 | `--profile` 的值 |
-| --- | --- |
-| `dsh web`（浏览器） | `web` |
-| 桌面应用（Electron 版） | `desktop` |
+| 你在用的界面            | `--profile` 的值 |
+| ----------------------- | ---------------- |
+| `dsh web`（浏览器）     | `web`            |
+| 桌面应用（Electron 版） | `desktop`        |
 
 ```sh
 # dsh web
@@ -122,8 +122,10 @@ npm run dist -- linux     # 显式指定平台（win32 / linux，缺省为当前
 ### 能力边界
 
 - **能用**：动画链、点击/拖拽/甩抛、右键菜单、多开、自定义动画与表情包、pet pack。
-- **不可用**：余额、碎碎念、对话、系统通知——没有 DSH 的凭据与模型连接，接口返回带 `reason` 的结构化失败（见 [API.md](API.md)）。
-- **配置**：与 DSH 同一份（`$DSH_HOME/dsh-pet/main-config.jsonc` → 包内默认）。
+- **模型能力自带一套**：独立模式不读 DSH 的凭据，要在「配置」分区里自己填服务商、地址与密钥；填好之后对话、碎碎念、看屏幕都走这一份，没填时接口返回带 `reason` 的结构化失败（见 [API.md](API.md)）。
+- **看屏幕只有桌面应用能开**：它靠 Electron 的抓屏能力，开关与间隔在设置页「配置 → 看屏幕」里；npm 形态的 CLI 没有屏幕，那一栏会显示「当前模式不支持」。
+- **不可用**：DSH 会话工作状态、DSH 系统通知、`/pet` 等会话命令。
+- **配置**：与 DSH 同一份（`$DSH_HOME/dsh-pet/main-config.jsonc` → 包内默认）；看屏幕自己的开关存在 `$DSH_HOME/dsh-pet/screen-watch.json`。
 - **只显示** `display` 含 `desktop` / `both` 的实例；端口默认 3080（占用则顺延）。
 - **可与 DSH 内运行同时开**，但共用 `%APPDATA%\dsh-pet-electron-helper`，可能互相踩缓存（仅告警）。
 

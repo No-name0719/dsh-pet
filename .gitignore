@@ -51,3 +51,5 @@ dsh-pet/dist-app/
 .DS_Store
 Thumbs.db
 desktop.ini
+# ── 本机开发笔记（含本机路径，不进仓库） ──
+AGENTS.md
