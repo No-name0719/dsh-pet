@@ -18,6 +18,7 @@ import { createFileLogger, setDefaultLogger } from '../host/log-file.ts';
 import { createStandaloneAi } from '../standalone/ai-provider.ts';
 import { packageVersion } from '../standalone/check.ts';
 import { createStandaloneContext, type RegisteredRoute } from '../standalone/context.ts';
+import { standaloneAttachmentsRoot } from '../standalone/attachments.ts';
 import { configPathsFor } from '../standalone/options.ts';
 import { createRequestSecurity } from '../standalone/request-security.ts';
 import { writeStandaloneRuntime } from '../standalone/runtime-state.ts';
@@ -136,6 +137,8 @@ async function boot(): Promise<void> {
     logger,
     routes,
     ai,
+    // 对话发图的本地落点：与 CLI 同一份目录约定，应用形态与命令行形态行为一致。
+    attachmentsRoot: standaloneAttachmentsRoot(dshHomeDir()),
     authenticatedUrl: security.authenticatedUrl,
   });
 

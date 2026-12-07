@@ -17,6 +17,7 @@ import { defaultLog, setDefaultLogger } from '../host/log-file.ts';
 import { runCheck, packageVersion } from './check.ts';
 import { createStandaloneAi } from './ai-provider.ts';
 import { createRequestSecurity } from './request-security.ts';
+import { standaloneAttachmentsRoot } from './attachments.ts';
 import { writeStandaloneRuntime } from './runtime-state.ts';
 import { createStandaloneContext, type RegisteredRoute, type StandaloneLogger } from './context.ts';
 import { createStandaloneLogger } from './logger.ts';
@@ -55,6 +56,8 @@ async function run(logger: StandaloneLogger, options: { port: number }): Promise
     logger,
     routes,
     ai,
+    // 对话发图的本地落点：独立进程没有 DSH 的附件服务，图片按内容哈希存这里。
+    attachmentsRoot: standaloneAttachmentsRoot(home),
     authenticatedUrl: security.authenticatedUrl,
     // 托盘退出与 POST /shutdown 走同一条收尾路径。
     shutdown: (reason) => forwardShutdown(reason),

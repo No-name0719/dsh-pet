@@ -4,13 +4,14 @@
 
 ## 新增
 
-| 功能       | 内容                                                                                            | 主要文件                                                                                             |
-| ---------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| 看屏幕     | 定时抓一屏交给独立模式自己配的模型说一句，写进气泡；设置页「配置 → 看屏幕」可单独开关           | `src/standalone/watch/`、`src/app/screen-capture.ts`、`src/standalone/settings-page/script/watch.ts` |
-| 图片入参   | 独立模式模型通道支持「文本 + 一张图」：OpenAI 走 `image_url`，Anthropic 走 base64               | `src/standalone/ai-transport.ts`、`src/standalone/ai-provider/`                                      |
-| 无窗口转发 | DSH 侧插件不再自己开窗，只把工作状态转发给独立桌宠                                              | `src/host/plugin/forward.ts`、`work-status-bridge.ts`、`src/host/index.ts`                           |
-| 开机自启   | 托盘开关改写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\DSH-Pet`，不用 Electron 登录项 | `runtime/electron-helper/main/tray.js`                                                               |
-| 活动范围   | 右键「限制活动区域」：固定当前位置（只停自主漫游）/ 在桌面上拖框选活动范围 / 取消限制；仅桌面端、仅本次会话 | `runtime/electron-helper/sprite/activity.js`、`runtime/electron-helper/main/area-select.js`、`src/shared/activity.ts` |
+| 功能       | 内容                                                                                                           | 主要文件                                                                                                              |
+| ---------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| 看屏幕     | 定时抓一屏交给独立模式自己配的模型说一句，写进气泡；设置页「配置 → 看屏幕」可单独开关                          | `src/standalone/watch/`、`src/app/screen-capture.ts`、`src/standalone/settings-page/script/watch.ts`                  |
+| 图片入参   | 独立模式模型通道支持「文本 + 一张图」：OpenAI 走 `image_url`，Anthropic 走 base64                              | `src/standalone/ai-transport.ts`、`src/standalone/ai-provider/`                                                       |
+| 附件库     | 独立模式对话发图：图片按 sha256 存 `<DSH_HOME>/dsh-pet/attachments`，`/attachment` 取回，发给模型前转成 base64 | `src/standalone/attachments.ts`、`src/standalone/llm-facade.ts`                                                       |
+| 无窗口转发 | DSH 侧插件不再自己开窗，只把工作状态转发给独立桌宠                                                             | `src/host/plugin/forward.ts`、`work-status-bridge.ts`、`src/host/index.ts`                                            |
+| 开机自启   | 托盘开关改写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\DSH-Pet`，不用 Electron 登录项                | `runtime/electron-helper/main/tray.js`                                                                                |
+| 活动范围   | 右键「限制活动区域」：固定当前位置（只停自主漫游）/ 在桌面上拖框选活动范围 / 取消限制；仅桌面端、仅本次会话    | `runtime/electron-helper/sprite/activity.js`、`runtime/electron-helper/main/area-select.js`、`src/shared/activity.ts` |
 
 ## 和 DSH 共存
 
@@ -32,7 +33,7 @@
 
 ## 未恢复
 
-转发模式下 DSH 侧不提供：模型碎碎念/对话代理、余额、命令转发、附件库。
+转发模式下仍缺一项：命令转发（DSH 的 `/balance` `/chat` `/pet` 到不了独立进程）。碎碎念、对话、余额与对话发图都由独立模式自带，不在此列。
 
 ## 参考与依赖
 

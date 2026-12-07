@@ -8,7 +8,13 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-import { createLlmFacade, createOfflineLlm, type StandaloneModelService } from './llm-facade.ts';
+import {
+  createLlmFacade,
+  createOfflineLlm,
+  type LocalImageResolver,
+  type StandaloneModelService,
+} from './llm-facade.ts';
+import { createStandaloneAttachments, type StandaloneAttachments } from './attachments.ts';
 
 /** 独立模式下余额路由报出的未登记服务商 id。 */
 export const STANDALONE_PROVIDER = 'standalone';
@@ -41,6 +47,8 @@ export interface StandaloneContextOptions {
   routes?: RegisteredRoute[];
   /** 可选的 AI 服务，缺失时模型能力明确不可用。 */
   ai?: StandaloneModelService;
+  /** 本地图片附件目录；缺省表示当前模式不支持对话发图（不提供 attachments 服务）。 */
+  attachmentsRoot?: string;
   /** 给地址附加访问凭据的包装。 */
   authenticatedUrl?: (baseUrl: string) => string;
   /**
@@ -127,12 +135,26 @@ function createServiceRegistry(services: Map<string, unknown>, attrs: () => Reco
 }
 
 /**
+ * 附件库 → 模型通道的图片解析器：读回字节并转成 base64。
+ * 图片不在了就返回 `undefined`，由 llm-facade 报错——不能让模型对着空气回答。
+ */
+function localImageResolver(attachments: StandaloneAttachments): LocalImageResolver {
+  return (attachmentId) => {
+    const image = attachments.load(attachmentId);
+    return image === undefined ? undefined : { mediaType: image.mediaType, data: image.bytes.toString('base64') };
+  };
+}
+
+/**
  * 创建独立模式的伪 ctx。
  * @param options - 端口、日志器与可选的路由收集数组。
  * @returns 伪 ctx、路由列表、初始化失败记录与释放函数。
  */
 export function createStandaloneContext(options: StandaloneContextOptions): StandaloneContext {
   const { logger, ai } = options;
+  // 附件库只在给了目录时才挂：没有它时对话发图照旧报「当前模式不支持图片」。
+  const attachments =
+    options.attachmentsRoot === undefined ? undefined : createStandaloneAttachments(options.attachmentsRoot);
   const routes = options.routes ?? [];
   const failures: string[] = [];
   /** effect 释放函数，后注册先释放。 */
@@ -173,7 +195,11 @@ export function createStandaloneContext(options: StandaloneContextOptions): Stan
         ai?.currentSelection() ?? { provider: STANDALONE_PROVIDER, model: '' },
     },
     credentials: { resolve: async (): Promise<undefined> => undefined },
-    llm: ai ? createLlmFacade(ai) : createOfflineLlm(),
+    // DSH 的附件服务在独立模式不在场，用本地图片库补上它的 PetImageSink 那一面。
+    ...(attachments === undefined ? {} : { attachments }),
+    llm: ai
+      ? createLlmFacade(ai, attachments === undefined ? undefined : localImageResolver(attachments))
+      : createOfflineLlm(),
   };
 
   return {
