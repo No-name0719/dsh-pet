@@ -14,7 +14,8 @@ export interface MenuLeaf {
   anim?: string;
   /** 自定义动作：打开网站 / 查看余额 / 查询天气 / 立即碎碎念 / 打开对话弹窗 / 打开待办面板 / 回到初始位置 /
    *  重载配置（桌面端专属，重启桌面 Helper 并按最新配置重建窗口）/ 改显示位置（目标值见 display，
-   *  两端都注入）/ 第三方菜单项（只把 owner 与 label 上报给注册方，具体做什么由它决定）。
+   *  两端都注入）/ 限制活动区域（固定当前位置 / 开始框选 / 取消限制，仅桌面端）/
+   *  第三方菜单项（只把 owner 与 label 上报给注册方，具体做什么由它决定）。
    *  手动触发均不受 whisperEnabled 影响——那个字段只关自动轮询。 */
   action?:
     | 'open-site'
@@ -26,6 +27,9 @@ export interface MenuLeaf {
     | 'home'
     | 'reload'
     | 'set-display'
+    | 'area-fixed'
+    | 'area-select'
+    | 'area-clear'
     | 'sleep'
     | 'wake'
     | 'third-party';
@@ -44,7 +48,7 @@ export interface MenuLeaf {
 }
 
 /** 一级分支的稳定键；条目级 `menu` 配置按它选显，与叶子用 `action` 当键是同一套规则。 */
-export type MenuBranchId = 'anim' | 'meme' | 'display' | 'more';
+export type MenuBranchId = 'anim' | 'meme' | 'display' | 'activity' | 'more';
 
 /** 分支：带子菜单的项。 */
 export interface MenuBranch {

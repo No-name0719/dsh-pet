@@ -12,8 +12,19 @@ import type { MenuBranch, MenuLeaf, MenuMoreItem, MenuNode } from './types.ts';
 
 /** 睡着时仍然放行的菜单动作：维护类、「叫醒它」本身，以及第三方菜单项。
  *  第三方要做什么由它自己决定——真去驱动宠物时会带占用锁调接口，宿主闸门在那一层再判
- *  （锁优先）。在渲染端先拦掉，等于让「更多」里的第三方入口在睡觉时整体失效。 */
-const SLEEP_ALLOWED_ACTIONS: readonly string[] = ['sleep', 'wake', 'home', 'set-display', 'reload', 'third-party'];
+ *  （锁优先）。在渲染端先拦掉，等于让「更多」里的第三方入口在睡觉时整体失效。
+ *  活动范围限制也是维护类：它不动动画、不弹打扰性的东西，睡着的宠物照样可以被框进一个区域。 */
+const SLEEP_ALLOWED_ACTIONS: readonly string[] = [
+  'sleep',
+  'wake',
+  'home',
+  'set-display',
+  'reload',
+  'area-fixed',
+  'area-select',
+  'area-clear',
+  'third-party',
+];
 
 /** 该菜单动作在睡着时是否放行（两端共用：对话弹窗、待办面板、动作点播都是渲染端行为，宿主闸门拦不到）。 */
 export const isSleepAllowedAction = (action: string | undefined): boolean =>
@@ -44,6 +55,28 @@ export const displayMenuBranch = (): MenuBranch => ({
 
 /** 第三方菜单项统一收在这个一级菜单下（宿主自己的菜单项不进这里）。 */
 export const MORE_MENU_LABEL = MENU_LABELS.more;
+
+/** 「限制活动区域」三项的文案；顺序即子菜单顺序，都是桌面端专属动作。 */
+export const ACTIVITY_MENU_LABELS: Readonly<Record<'fixed' | 'select' | 'clear', string>> = {
+  fixed: '固定当前位置',
+  select: '选择活动范围',
+  clear: '取消限制',
+};
+
+/** 「限制活动区域」子菜单：固定 / 框选 / 取消。
+ *
+ *  只有桌面端注入——它要的是一块真正的桌面矩形，网页端没有对应的「桌面」可选，
+ *  所以这一项在设置页里标成仅桌面（见 MENU_DESKTOP_ONLY）。状态（当前是固定还是哪个矩形）
+ *  不写进菜单：菜单是纯结构，点了哪一项由各端派发时决定行为。 */
+export const activityMenuBranch = (): MenuBranch => ({
+  id: 'activity',
+  label: MENU_LABELS.activity,
+  children: [
+    { label: ACTIVITY_MENU_LABELS.fixed, action: 'area-fixed' },
+    { label: ACTIVITY_MENU_LABELS.select, action: 'area-select' },
+    { label: ACTIVITY_MENU_LABELS.clear, action: 'area-clear' },
+  ],
+});
 
 /** 从 /state 的 sections.menu.data 里读出本端要显示的第三方菜单项。
  *  target 等于本端身份或 both 才收；target 缺失或不认识时按 both 处理——老宿主没有这个字段，

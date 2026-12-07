@@ -129,7 +129,12 @@ Object.assign(PetSprite.prototype, {
     this.stopMove();
     // 边界 = 工作区并集：空洞是墙，屏缝不是墙（跨屏弹跳照旧）。confineToScreen 开启时改为锁定
     // 松手这一刻所在的那块屏，飞行途中不重取；relayout 改了屏数时由 throwStepRegion 退回不锁定。
-    const lockScreen = this.confineToScreen ? S.screenOfBox(this.throwSpaceOf(), px, py) : -1;
+    // 活动区域优先：抛掷空间只剩这一块矩形（见 throwSpaceOf），锁 0 号、不做屏缝探测。
+    const lockScreen = this.activityRegion()
+      ? 0
+      : this.confineToScreen
+        ? S.screenOfBox(this.throwSpaceOf(), px, py)
+        : -1;
     const token = ++this.throwToken;
     let state = { x: px, y: py, vx, vy };
     let last = performance.now();
@@ -223,8 +228,10 @@ Object.assign(PetSprite.prototype, {
     this.stopMove();
     // 归一化空间是外接矩形，不规则布局里含大片空洞；position() 的 customPos 分支零夹取，
     // 不夹的话落进空洞的坐标会把宠物放进看不见的地方。鼠标拖拽到不了那里不是因为代码在拦，
-    // 而是光标物理上出不去屏幕——位置接口必须自己补这道守卫：把身体中心夹到 AREAS 并集。
-    const c = S.clampPointToRegion(AREAS, rx * VIEW.w, ry * VIEW.h);
+    // 而是光标物理上出不去屏幕——位置接口必须自己补这道守卫：把身体中心夹到可活动区域的并集。
+    // 有活动区域时这块并集就是那一块矩形：外部指令也不能把宠物挪出限制。
+    const region = this.activityRegion();
+    const c = S.clampPointToRegion(region ? [region] : AREAS, rx * VIEW.w, ry * VIEW.h);
     // 夹取后的比例才是要写进 customPos 的值：position() 会按它重算窗口位置。
     const fx = c.x / VIEW.w;
     const fy = c.y / VIEW.h;

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'"
+    />
+    <title>选择活动范围</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+        cursor: crosshair;
+        user-select: none;
+        font-family: 'Microsoft YaHei UI', 'PingFang SC', 'Segoe UI', sans-serif;
+      }
+      /* 顶部说明条：只在框选期间固定挂在屏幕上方，不随矩形移动。
+         必须排在选框之后（z-index 更高）：选框的巨型外阴影会把它一起压暗。 */
+      /* 界面尺寸都乘 --ui-scale：主进程按 petScale 注入（与宠物窗口同一缩放），
+         否则 125% 的屏上提示条会比桌面其它文字小一圈。坐标仍是 CSS 像素 1:1，不受它影响。 */
+      .hint {
+        position: fixed;
+        top: calc(24px * var(--ui-scale, 1));
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 2;
+        max-width: calc(100vw - 48px);
+        padding: calc(8px * var(--ui-scale, 1)) calc(16px * var(--ui-scale, 1));
+        border-radius: 999px;
+        background: rgba(24, 26, 32, 0.82);
+        color: #fff;
+        font-size: calc(13px * var(--ui-scale, 1));
+        line-height: 1.6;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
+        pointer-events: none;
+      }
+      /* 选框：虚线边 + 极高扩散的外阴影把矩形以外的桌面压暗（不需要额外遮罩层）。
+         阴影半径给得远大于任何单屏尺寸：多屏拼起来也够盖住。 */
+      .box {
+        position: fixed;
+        left: 0;
+        top: 0;
+        z-index: 1;
+        display: none;
+        border: calc(2px * var(--ui-scale, 1)) dashed #57b0ff;
+        border-radius: calc(6px * var(--ui-scale, 1));
+        background: rgba(87, 176, 255, 0.14);
+        box-shadow:
+          0 0 0 2px rgba(87, 176, 255, 0.45),
+          0 0 0 20000px rgba(0, 0, 0, 0.28);
+        pointer-events: none;
+      }
+      .box.on {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="hint" id="hint">按住鼠标左键拖出宠物的活动范围 · 单击或按 Esc 取消</div>
+    <div class="box" id="box"></div>
+    <script src="./area-select-page.js"></script>
+  </body>
+</html>

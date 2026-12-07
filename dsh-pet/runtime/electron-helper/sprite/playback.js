@@ -407,6 +407,9 @@ Object.assign(PetSprite.prototype, {
   // 漫游（rAF 驱动，动画首尾各 leadSec/tailSec 秒原地不动；几何在 shared/planMove）。
   // preferredName 传入时固定用该动画（菜单点播移动动画），否则与随机链一致随机选。
   tryMove(preferredName, playbackId) {
+    // 固定当前位置：随机链的「自己走开」被拦下（playIdle 会退回原地动作）。
+    // 菜单点播带 preferredName，那是用户明确让它走，不拦。
+    if (!preferredName && this.activityFixed()) return false;
     if (this.moveRef !== null || this.pendingMove || this.throwRef !== null) return true;
     const moves = this.animations.moves;
     const actions = moves.actions;
@@ -427,6 +430,8 @@ Object.assign(PetSprite.prototype, {
     // 落点按显示器判定：默认走并集（能骑缝跨屏，但走不进外接矩形里的空洞）。confineToScreen 开启时
     // 只按宠物现在所在那块屏判定，屏缝与空洞一样当墙、越界那一步直接取消。抛掷是逐帧物理边界，
     // 漫游是一次性落点规划、没有反弹语义；宠物落在空洞里时 resolveRect 取最近那块屏，仍走得动。
+    // 活动区域优先：它在哪一档之前判定，区域外的落点一律不可达。
+    const region = this.activityRegion();
     const wanderArea = this.confineToScreen ? S.resolveRect(AREAS, cx, cy) : null;
     const plan = S.planMove({
       cx,
@@ -439,7 +444,7 @@ Object.assign(PetSprite.prototype, {
       margin: mp.margin, // 同 position() 的 marginX/marginY：配置值不再乘 scale
       halfW: this.halfW,
       sideAllow: this.sideAllow,
-      areas: wanderArea ? [wanderArea] : AREAS,
+      areas: region ? [region] : wanderArea ? [wanderArea] : AREAS,
     });
     if (!plan) return false;
     this.pendingMove = { ...plan, dir, leadSec: mp.leadSec, tailSec: mp.tailSec };

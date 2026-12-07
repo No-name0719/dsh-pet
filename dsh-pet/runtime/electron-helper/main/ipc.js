@@ -17,8 +17,9 @@ const { decideWindowIgnore } = require('../pointer-target.js');
  * @param deps.shell - Electron shell（打开站点）。
  * @param deps.openTarget - 菜单首项的去向：只有 web 形态在打开站点后补一次浏览器激活；桌面形态的唤窗口不经主进程（见 host/reveal.ts）。
  * @param deps.petRoute - 宠物路由前缀。
+ * @param deps.areaSelect - 全屏框选层能力（main/area-select.js）：开窗、收结果、取消。
  */
-function registerIpc({ ipcMain, petWindows, shell, openTarget, petRoute }) {
+function registerIpc({ ipcMain, petWindows, shell, openTarget, petRoute, areaSelect }) {
   // 宠物窗口跟随：renderer 逐帧上报窗口内容区位置/尺寸
   ipcMain.on('pet:set-bounds', (event, bounds) => {
     const win = BrowserWindow.fromWebContents(event.sender);
@@ -127,6 +128,19 @@ function registerIpc({ ipcMain, petWindows, shell, openTarget, petRoute }) {
     petWindows.state.inputRegions.set(win.id, { dragging: input.dragging === true, rects });
     petWindows.syncWindowShape?.(win);
   });
+
+  // 「选择活动范围」：只接受宠物窗口的请求（框选层是桌宠自己的能力，别的页面不许拉起全屏层）。
+  // 结果经 pet:activity-area 回给发起的那一个窗口；开窗与坐标换算都在 areaSelect 里。
+  ipcMain.on('pet:activity-select', (event) => {
+    const fromPet = [...petWindows.state.windows.values()].some(
+      (win) => !win.isDestroyed() && win.webContents === event.sender,
+    );
+    if (!fromPet) return;
+    areaSelect?.begin(event.sender);
+  });
+  // 框选层回报：矩形（窗口局部坐标）或取消。两个频道都只认当前框选层的发送方。
+  ipcMain.on('pet:area-select-done', (event, rect) => areaSelect?.finish(event.sender, rect));
+  ipcMain.on('pet:area-select-cancel', (event) => areaSelect?.cancel(event.sender));
 
   // 文本输入框拿到 DOM 焦点不等于窗口拿到键盘焦点：窗口是 showInactive 显示的，从不主动请求焦点，
   // 于是光标在闪、按键却落到上一个窗口（Linux/X11 上必现）。这里补一次激活请求；

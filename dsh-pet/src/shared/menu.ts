@@ -10,7 +10,9 @@ export type { MemeGroups, MemeGroupSource } from './menu/memes.ts';
 export { applyMenuConfig, menuKeyOf } from './menu/filter.ts';
 export { MENU_DESKTOP_ONLY, MENU_LABELS, MENU_ORDER, type MenuItemId } from './menu/catalog.ts';
 export {
+  ACTIVITY_MENU_LABELS,
   MORE_MENU_LABEL,
+  activityMenuBranch,
   buildMenuTree,
   buildMoreBranch,
   displayMenuBranch,

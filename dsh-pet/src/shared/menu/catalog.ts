@@ -14,6 +14,7 @@ export const MENU_ORDER = [
   'display',
   'reload',
   'home',
+  'activity',
   'more',
 ] as const;
 
@@ -35,8 +36,9 @@ export const MENU_LABELS: Readonly<Record<MenuItemId, string>> = {
   display: '显示位置',
   reload: '重载配置',
   home: '回到初始位置',
+  activity: '限制活动区域',
   more: '更多',
 };
 
 /** 只有桌面端才有的项：网页端不显示，但可以在设置页里决定它们在桌面端的位置。 */
-export const MENU_DESKTOP_ONLY: ReadonlySet<MenuItemId> = new Set<MenuItemId>(['open-site', 'reload']);
+export const MENU_DESKTOP_ONLY: ReadonlySet<MenuItemId> = new Set<MenuItemId>(['open-site', 'reload', 'activity']);

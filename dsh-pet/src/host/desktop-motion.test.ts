@@ -27,6 +27,8 @@ globals.window = {
 require('../../runtime/electron-helper/sprite/motion.js');
 // 倾斜是独立 mixin：motion.js 的抛掷循环会调 updateTilt，必须一起加载。
 require('../../runtime/electron-helper/sprite/tilt.js');
+// 活动范围是独立 mixin：startThrow 要读 activityRegion() 决定抛掷边界，必须一起加载（未限制时返回 null）。
+require('../../runtime/electron-helper/sprite/activity.js');
 
 const spriteProto = (globals.PetSprite as { prototype: Record<string, unknown> }).prototype;
 const origStartSquash = spriteProto.startSquash as (el: { style: Record<string, string> }, depth?: number) => void;

@@ -83,4 +83,12 @@ contextBridge.exposeInMainWorld('petBridge', {
   onPointerLeft(cb) {
     ipcRenderer.on('pet:pointer-left', () => cb());
   },
+  // 「选择活动范围」：请主进程弹一个覆盖全部显示器的框选层；结果经 pet:activity-area 回来
+  // （{ rect } = 选中，{ cancelled: true, reason } = 取消 / 误触 / 框选层没起来）。
+  selectActivityArea() {
+    ipcRenderer.send('pet:activity-select');
+  },
+  onActivityArea(cb) {
+    ipcRenderer.on('pet:activity-area', (e, payload) => cb(payload));
+  },
 });

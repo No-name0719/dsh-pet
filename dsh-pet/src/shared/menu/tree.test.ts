@@ -8,11 +8,22 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildMoreBranch, isSleepAllowedAction, readMenuItems } from './tree.ts';
+import { activityMenuBranch, buildMoreBranch, isSleepAllowedAction, readMenuItems } from './tree.ts';
+import { MENU_ORDER } from './catalog.ts';
 
 describe('isSleepAllowedAction —— 睡着时仍然放行的动作', () => {
   test('睡觉 / 起来 / 维护类 / 第三方菜单项放行', () => {
-    for (const action of ['sleep', 'wake', 'home', 'set-display', 'reload', 'third-party']) {
+    for (const action of [
+      'sleep',
+      'wake',
+      'home',
+      'set-display',
+      'reload',
+      'area-fixed',
+      'area-select',
+      'area-clear',
+      'third-party',
+    ]) {
       assert.equal(isSleepAllowedAction(action), true, action + ' 应放行');
     }
   });
@@ -124,5 +135,23 @@ describe('buildMoreBranch —— 「更多」：label 唯一平铺，重名收�
       label: '更多',
       children: [{ label: '签到', action: 'third-party', owner: '插件A' }],
     });
+  });
+});
+
+describe('activityMenuBranch —— 「限制活动区域」：固定 / 框选 / 取消', () => {
+  test('三项文案与动作一一对应，顺序固定', () => {
+    assert.deepEqual(activityMenuBranch(), {
+      id: 'activity',
+      label: '限制活动区域',
+      children: [
+        { label: '固定当前位置', action: 'area-fixed' },
+        { label: '选择活动范围', action: 'area-select' },
+        { label: '取消限制', action: 'area-clear' },
+      ],
+    });
+  });
+
+  test('一级键 activity 在设置页目录里（选显与排序靠它匹配）', () => {
+    assert.ok((MENU_ORDER as readonly string[]).includes('activity'));
   });
 });

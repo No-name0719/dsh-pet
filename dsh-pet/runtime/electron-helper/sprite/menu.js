@@ -22,7 +22,8 @@ Object.assign(PetSprite.prototype, {
     this.stopMove(); // 菜单悬停期间宠物不漫游
     // 桌面专属工具根项 + 共享菜单树（动作 → 分类 → 具体动画）。碎碎念/对话无条件显示：手动触发
     // 不受 whisperEnabled 限制（该字段只影响自动轮询）。首项文案与去向随宿主形态变，见 OPEN_LABEL。
-    // 顺序：打开软件 / 余额 / 待办 / 碎碎念 / 对话 / 配图 / 睡觉 → 动作树 → 显示位置 / 重载配置 / 回到初始位置。
+    // 顺序：打开软件 / 余额 / 待办 / 碎碎念 / 对话 / 配图 / 睡觉 → 动作树 → 显示位置 / 重载配置 /
+    // 回到初始位置 / 限制活动区域。
     const tools = [
       {
         label: OPEN_LABEL[OPEN_TARGET],
@@ -51,7 +52,7 @@ Object.assign(PetSprite.prototype, {
       if (this.sleeping) tools.push({ label: '起来', action: 'wake', hint: S.SLEEP_HOTKEY_HINT });
       else tools.push({ label: '睡觉', action: 'sleep', hint: S.SLEEP_HOTKEY_HINT });
     }
-    // 动作树之后是维护类：显示位置 → 重载配置 → 回到初始位置。
+    // 动作树之后是维护类：显示位置 → 重载配置 → 回到初始位置 → 限制活动区域。
     const tail = [
       // 显示位置（仅网页/仅桌面/两者/都不）：改这只宠物的 display 配置，由宿主重载生效。
       // 与浏览器端注入同一份子菜单，两端文案与取值不会漂移。不就地开关窗：窗口是进程启动时按
@@ -60,6 +61,9 @@ Object.assign(PetSprite.prototype, {
       // 重载配置：请宿主重启桌面 Helper，全部窗口按最新配置重建。维护动作，排在回到初始位置之前。
       { label: S.MENU_LABELS.reload, action: 'reload' },
       { label: S.MENU_LABELS.home, action: 'home' },
+      // 限制活动区域（固定当前位置 / 框选活动范围 / 取消限制）：只活在本次会话，与拖拽位置同生命周期。
+      // 桌面专属——它要的是真正的桌面矩形，网页端没有可框选的「桌面」，所以网页端菜单不注入这一项。
+      S.activityMenuBranch(),
     ];
     // 第三方菜单项统一收在「更多」下：label 唯一的直接平铺，label 重名的按 owner 分子菜单。
     // 放在最后——「更多」不插在工具项与动作之间。
@@ -150,6 +154,18 @@ Object.assign(PetSprite.prototype, {
     }
     if (leaf.action === 'home') {
       this.goHome(); // 停漫游/移动，清会话位置，回配置角落
+      return;
+    }
+    if (leaf.action === 'area-fixed') {
+      this.setActivityFixed(); // 固定当前位置：只停随机链的自主走位
+      return;
+    }
+    if (leaf.action === 'area-select') {
+      this.requestActivitySelect(); // 弹全屏框选层，结果经 pet:activity-area 回来
+      return;
+    }
+    if (leaf.action === 'area-clear') {
+      this.clearActivity(); // 取消活动范围限制
       return;
     }
     if (leaf.action === 'set-display') {

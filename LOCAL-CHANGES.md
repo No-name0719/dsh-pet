@@ -10,6 +10,7 @@
 | 图片入参   | 独立模式模型通道支持「文本 + 一张图」：OpenAI 走 `image_url`，Anthropic 走 base64               | `src/standalone/ai-transport.ts`、`src/standalone/ai-provider/`                                      |
 | 无窗口转发 | DSH 侧插件不再自己开窗，只把工作状态转发给独立桌宠                                              | `src/host/plugin/forward.ts`、`work-status-bridge.ts`、`src/host/index.ts`                           |
 | 开机自启   | 托盘开关改写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\DSH-Pet`，不用 Electron 登录项 | `runtime/electron-helper/main/tray.js`                                                               |
+| 活动范围   | 右键「限制活动区域」：固定当前位置（只停自主漫游）/ 在桌面上拖框选活动范围 / 取消限制；仅桌面端、仅本次会话 | `runtime/electron-helper/sprite/activity.js`、`runtime/electron-helper/main/area-select.js`、`src/shared/activity.ts` |
 
 ## 和 DSH 共存
 

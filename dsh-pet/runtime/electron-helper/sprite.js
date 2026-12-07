@@ -159,6 +159,13 @@ class PetSprite {
   }
 
   sendBounds(px, py) {
+    // 活动范围：漫游 / 拖拽 / 抛掷 / 位置指令的亲自动手都收口到这里，夹一次即可覆盖全部位移路径。
+    const bounds = this.activityBounds();
+    if (bounds) {
+      const clamped = S.clampBoxToBounds(px, py, bounds);
+      px = clamped.x;
+      py = clamped.y;
+    }
     this.pos = { x: Math.round(px), y: Math.round(py) };
     // 窗口落位与上报：系统把窗口钳回工作区时，钳掉的量转成本体在窗口内的偏移（见 fitWindow）
     const fit = this.fitWindow();
@@ -214,8 +221,17 @@ class PetSprite {
     this.sendBounds(x, y);
   }
 
-  /** 抛掷空间（逐屏 AABB）。AREAS/PANELS 变化时由 relayout() 置空重建——飞行中每帧重算太浪费 */
+  /** 抛掷空间（逐屏 AABB）。AREAS/PANELS 变化时由 relayout() 置空重建——飞行中每帧重算太浪费。
+   *  有活动区域时抛掷边界就是那块矩形（单矩形空间）：屏缝探测与多屏并集都不再参与。 */
   throwSpaceOf() {
+    const region = this.activityRegion();
+    if (region) {
+      if (!this.space || this.space.area !== region) {
+        this.space = S.throwSpace({ areas: [region], panels: [region], size: this.size, sideAllow: this.sideAllow });
+        this.space.area = region;
+      }
+      return this.space;
+    }
     if (!this.space || this.space.areas !== AREAS || this.space.panels !== PANELS) {
       this.space = S.throwSpace({ areas: AREAS, panels: PANELS, size: this.size, sideAllow: this.sideAllow });
       for (const b of this.space.bounds) b.minY -= this.size * CONFIG.topInsetRatio;
@@ -247,6 +263,15 @@ class PetSprite {
       const centerOld = { x: this.pos.x + this.halfW, y: this.pos.y + this.halfH };
       const center = S.rebaseCenter(centerOld, from, VIEW, AREAS);
       this.customPos = { rx: center.x / VIEW.w, ry: center.y / VIEW.h };
+    }
+    // 活动区域存的是视口坐标：视口原点随显示器布局变化，矩形跟着屏幕坐标平移（尺寸不动）。
+    // 只处理平移：加屏/拔屏最常见的是外接矩形原点变化；分辨率导致的尺寸变化留给用户重选一次。
+    if (prevView && this.activity && this.activity.mode === 'region') {
+      const r = this.activity.rect;
+      this.activity = {
+        mode: 'region',
+        rect: { x: r.x + prevView.x - VIEW.x, y: r.y + prevView.y - VIEW.y, width: r.width, height: r.height },
+      };
     }
     this.position();
   }

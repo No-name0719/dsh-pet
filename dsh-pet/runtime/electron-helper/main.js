@@ -49,6 +49,7 @@ const { createDpi } = require('./main/dpi.js');
 const { createBridge } = require('./main/bridge.js');
 const { createTray } = require('./main/tray.js');
 const { createWindows } = require('./main/windows.js');
+const { createAreaSelect } = require('./main/area-select.js');
 const { registerIpc } = require('./main/ipc.js');
 const { createDisplaySync } = require('./main/displays.js');
 const { dshHomeDir, resolveUserDataDir } = require('./main/user-data.js');
@@ -224,6 +225,16 @@ const petWindows = createWindows({
   topmostLevel,
   taskbarWatchdogEnabled: taskbarWatchdogEnabledFromEnv(process.env.DSH_PET_TASKBAR_WATCHDOG),
 });
+/** 全屏框选层：右键「限制活动区域 → 选择活动范围」时临时建一个，拖出矩形就销毁。 */
+const areaSelect = createAreaSelect({
+  BrowserWindow,
+  screen,
+  buildDeskGeometry,
+  helperDir: __dirname,
+  topmostLevel,
+  // 与宠物窗口同一个页面缩放：提示条按用户 DPI 放大，坐标换算不受影响
+  scale: dpi.petScale(),
+});
 /** 托盘：显示开关与退出入口。 */
 const tray = createTray({
   app,
@@ -246,6 +257,8 @@ const tray = createTray({
  */
 if (process.env.DSH_PET_IN_PROCESS === '1') {
   globalThis.__dshPetRebuildUi = async () => {
+    // 框选层不属于宠物窗口：先收掉，免得发起方被销毁后留一个全屏层挡住桌面
+    areaSelect.dispose();
     petWindows.closeAll();
     petWindows.create();
     await tray.refresh();
@@ -302,7 +315,7 @@ app.whenReady().then(() => {
   powerMonitor.on('resume', reassertTaskbar);
   powerMonitor.on('unlock-screen', reassertTaskbar);
 
-  registerIpc({ ipcMain, petWindows, shell, openTarget: OPEN_TARGET, petRoute: PET_ROUTE });
+  registerIpc({ ipcMain, petWindows, shell, openTarget: OPEN_TARGET, petRoute: PET_ROUTE, areaSelect });
   createDisplaySync({ screen, petWindows, dpi });
 
   // 冒烟自检（默认关闭）：DSH_PET_SMOKE=1 时延时截图到 DSH_PET_SMOKE_OUT 后退出，
@@ -320,6 +333,7 @@ app.whenReady().then(() => {
 // 退出时销毁托盘图标：不销毁会在 Windows 通知区留下「幽灵图标」（鼠标划过才消失）。
 // 宿主改 display 时是 SIGTERM/SIGKILL 硬杀，Windows 上拦不到，所以这条只覆盖优雅退出。
 app.on('before-quit', () => {
+  areaSelect.dispose();
   petWindows.stopTaskbarWatchdog();
   if (!tray.exists()) return;
   try {

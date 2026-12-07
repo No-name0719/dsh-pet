@@ -62,6 +62,9 @@ Object.assign(PetSprite.prototype, {
     this.moveToken = 0;
     this.pendingMove = null;
     this.customPos = null; // 拖拽后的会话内位置（{rx, ry} 比例）；restart 回角落
+    // 活动范围限制（仅会话内，与 customPos 同生命周期）：null = 不限；
+    // { mode: 'fixed' } = 只停随机链的自主走位；{ mode: 'region', rect } = 全部位移夹进这块矩形。
+    this.activity = null;
     // 上一次上报给主进程的窗口落位键（见 shared 的 windowFitKey）：落位没变就不必再搬窗口，
     // 否则系统翻转 backing scale 引发的 resize 会与原样重发形成自激回路（issue #403）
     this._lastFitKey = null;
@@ -281,6 +284,19 @@ Object.assign(PetSprite.prototype, {
     // 主进程按光标轮询判定「刚离开身体」后通知这里收起（setTip 幂等，与 mousemove 判定不冲突）。
     if (window.petBridge && typeof window.petBridge.onPointerLeft === 'function') {
       window.petBridge.onPointerLeft(() => ((this.hoverBody = false), this.setTip(false)));
+    }
+
+    // 活动范围框选结果：主进程的全屏框选层把屏幕矩形送回来；取消也走同一条通道（没有 rect）。
+    if (window.petBridge && typeof window.petBridge.onActivityArea === 'function') {
+      window.petBridge.onActivityArea((payload) => {
+        if (payload && payload.rect) {
+          this.applyActivityArea(payload);
+          return;
+        }
+        console.log(
+          '[dsh-pet] 活动限制：框选取消 pet=' + this.pet.id + ' reason=' + String((payload && payload.reason) || ''),
+        );
+      });
     }
 
     this.subscribeCollision();
