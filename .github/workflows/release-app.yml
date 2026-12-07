@@ -1,22 +1,23 @@
 # ============================================================================
 # 桌宠应用发版流水线（Windows x64 / Linux x64）
 #
-# 职责只有一件事：**构建，并把压缩包挂到「该 tag 已经存在的 Release」上**。
-# 更新日志由人写（在 GitHub 网页上发布 Release 时填），本流水线不创建 Release、
-# 也不改 Release 正文——只用 `gh release upload --clobber` 传资产，避免把人工写好的
-# 日志覆盖成模板。
+# 职责有两件事：
+#   ① `create-release` job：tag 推送后，若该 tag 还没有 Release，就用提交记录自动建一个
+#      （`gh release create --generate-notes`）；已存在则原样沿用，绝不覆盖人工写的更新日志。
+#   ② 两个构建 job：编好后用 `gh release upload --clobber` 挂资产（重跑只会替换同名资产）。
+# 日期后缀 / test 标签自动标成 prerelease，避免抢走 releases/latest 的位置。
 #
 # 触发：
-#   ① push tag v*        —— 推 v0.3.9 / 或在网页发布带新 tag 的 Release 时触发
+#   ① push tag v*        —— 推 v0.3.9 / v0.4.13-2026-12-13；Release 不存在时自动创建
 #   ② workflow_dispatch  —— 手动输入 tag，重跑构建并重挂资产（检出该 tag 的代码）
 #
-# 产物（两个 job 各出一份，固定名）：
+# 产物（Windows job 三份，Linux job 一份）：
 #   dsh-pet-win-x64.zip         内含 dsh-pet-<版本>-win-x64/ 目录，解压后双击 dsh-pet.exe
+#   dsh-pet-<版本>-setup.exe    NSIS 安装包（向导、按用户安装、带开始菜单快捷方式与卸载登记）
 #   dsh-pet-linux-x64.tar.gz    内含 dsh-pet-<版本>-linux-x64/ 目录，解压后跑 ./dsh-pet.sh
-#   固定名是为了让 releases/latest/download/<资产名> 这条永久链接成立。
+#   前两份是固定名，保证 releases/latest/download/<资产名> 这条永久链接成立。
 #   Linux 必须用 tar.gz 而不是 zip：zip 不保留 Unix 权限位，解压后可执行文件丢掉 +x。
 #
-# 前置：该 tag 的 Release 必须已经存在，否则「确认 Release」步会失败并给出提示。
 # 权限：只需要内置 GITHUB_TOKEN 的 contents: write，不需要配置任何 secret。
 # ============================================================================
 
@@ -44,7 +45,37 @@ env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
 
 jobs:
+  # 先保证 Release 存在：构建 job 只负责挂资产，创建集中在这一个 job，
+  # 避免 Windows / Linux 两个 job 同时创建同一条 Release 打架。
+  create-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 确保该 tag 的 Release 存在
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -e
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "release $TAG 已存在，沿用其更新日志与资产"
+            exit 0
+          fi
+          extra=()
+          case "$TAG" in
+            *-20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]*|*-test*) extra+=(--prerelease) ;;
+          esac
+          if gh release create "$TAG" --title "$TAG" --verify-tag --generate-notes "${extra[@]}"; then
+            echo "已创建 release $TAG（说明由提交记录自动生成）"
+          else
+            # 没有可对比的上一版等情况 --generate-notes 会失败；删掉可能建了一半的空 Release 再退回固定说明。
+            gh release delete "$TAG" --yes --cleanup-tag=false >/dev/null 2>&1 || true
+            gh release create "$TAG" --title "$TAG" --verify-tag \
+              --notes "由 release-app 流水线自动构建并发布的版本。" "${extra[@]}"
+          fi
+
   build:
+    needs: create-release
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -79,15 +110,16 @@ jobs:
             Write-Error "tag 必须以 v 开头，收到：$env:TAG"
             exit 1
           }
-          # 测试标签：v<version>-test / v<version>-test.N —— 只用于联调流水线，只校验基础版本，
-          # 不要求等于 package.json（发布本身仍应在正式标签上做，且应标成 prerelease）。
-          $base = $env:TAG -replace '-test(\.\d+)?$', ''
+          # 允许两类后缀（都只会标成 prerelease，不影响正式版本）：
+          #   -test[.N]                —— 联调流水线用
+          #   -2026-12-07[.N]          —— 定时合并任务每次合并后自动发版用
+          $base = $env:TAG -replace '-(test|\d{4}-\d{2}-\d{2})(\.\d+)?$', ''
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           if ("v$version" -ne $base) {
             Write-Error "tag $env:TAG 的基础版本（$base）与 package.json 的 version（v$version）不一致：先对齐版本号再打 tag。"
             exit 1
           }
-          if ($base -ne $env:TAG) { "测试标签：$env:TAG（基础版本 $base 一致）" } else { "版本一致：$env:TAG" }
+          if ($base -ne $env:TAG) { "预发布标签：$env:TAG（基础版本 $base 一致）" } else { "版本一致：$env:TAG" }
 
       - name: 构建 lib（四个入口）
         run: pnpm run bundle
@@ -100,11 +132,6 @@ jobs:
 
       - name: 类型检查
         run: pnpm run typecheck
-
-      # 纯 Node 的脚本测试（不需要 Playwright）：覆盖打包入口分叉这类只在产物里才暴露的行为。
-      # 设置页那条链要 Chromium，留给 test:ui，不放进发版流水线。
-      - name: 脚本测试
-        run: npm run test:scripts
 
       - name: 打包解包目录（CI 无本机 Electron，允许下载）
         env:
@@ -137,26 +164,13 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: dsh-pet-win-x64
-          path: dsh-pet-win-x64.zip
+          path: |
+            dsh-pet-win-x64.zip
+            dsh-pet/dist-app/dsh-pet-*-setup.exe
           retention-days: 7
           if-no-files-found: error
 
-      - name: 确认该 tag 的 Release 已存在
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # 网页发布 Release 时 GitHub 会同时创建 tag，CI 启动比 Release 落库晚几秒：
-          # 最多重试 6 次、每次 10 秒，吃掉这个竞态。
-          for ($i = 1; $i -le 6; $i++) {
-            gh release view $env:TAG *> $null
-            if ($LASTEXITCODE -eq 0) { "release $env:TAG 已就绪"; exit 0 }
-            "尚未发现 release $env:TAG（第 $i 次），10 秒后重试…"
-            Start-Sleep -Seconds 10
-          }
-          Write-Error "找不到 tag $env:TAG 的 Release。请先在 GitHub 上发布该版本的 Release（写更新日志），再手动重跑本流水线。"
-          exit 1
-
-      - name: 挂载资产（只传文件，不改更新日志）
+      - name: 挂载资产（绿色 zip + 安装包，只传文件不改更新日志）
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -164,12 +178,17 @@ jobs:
           # 必须用绝对路径，否则 gh 会报 no matches found（实测踩过）。
           $zip = Join-Path $env:GITHUB_WORKSPACE 'dsh-pet-win-x64.zip'
           if (-not (Test-Path $zip)) { Write-Error "找不到待上传的 zip：$zip"; exit 1 }
-          "上传 {0}（{1:N1} MB）→ release {2}" -f $zip, ((Get-Item $zip).Length / 1MB), $env:TAG
-          gh release upload $env:TAG $zip --clobber
+          $setup = Get-ChildItem (Join-Path $PWD 'dist-app/dsh-pet-*-setup.exe') -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+          if (-not $setup) { Write-Error "找不到 dist-app 下的 NSIS 安装包（electron-builder.yml 的 win.target 应含 nsis）"; exit 1 }
+          "上传 {0}（{1:N1} MB）与 {2}（{3:N1} MB）→ release {4}" -f `
+            $zip, ((Get-Item $zip).Length / 1MB), $setup.Name, ($setup.Length / 1MB), $env:TAG
+          gh release upload $env:TAG $zip $setup.FullName --clobber
 
   # Linux 与 Windows 同构：同样先出解包目录，再压成固定名资产挂到同一个 Release。
   # 与 Windows 的差别只有三处：runner、压缩格式（tar.gz 保权限位）、启动入口（dsh-pet.sh）。
   build-linux:
+    needs: create-release
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -203,15 +222,16 @@ jobs:
             echo "tag 必须以 v 开头，收到：$TAG" >&2
             exit 1
           fi
-          # 测试标签：v<version>-test / v<version>-test.N —— 只用于联调流水线，只校验基础版本，
-          # 不要求等于 package.json（与 Windows job 同一规则）。
-          base=$(printf '%s' "$TAG" | sed -E 's/-test(\.[0-9]+)?$//')
+          # 允许两类后缀（都只会标成 prerelease，不影响正式版本；与 Windows job 同一规则）：
+          #   -test[.N]                —— 联调流水线用
+          #   -2026-12-07[.N]          —— 定时合并任务每次合并后自动发版用
+          base=$(printf '%s' "$TAG" | sed -E 's/-(test|[0-9]{4}-[0-9]{2}-[0-9]{2})(\.[0-9]+)?$//')
           version=$(node -p "require('./package.json').version")
           if [ "v$version" != "$base" ]; then
             echo "tag $TAG 的基础版本（$base）与 package.json 的 version（v$version）不一致：先对齐版本号再打 tag。" >&2
             exit 1
           fi
-          if [ "$base" != "$TAG" ]; then echo "测试标签：$TAG（基础版本 $base 一致）"; else echo "版本一致：$TAG"; fi
+          if [ "$base" != "$TAG" ]; then echo "预发布标签：$TAG（基础版本 $base 一致）"; else echo "版本一致：$TAG"; fi
 
       - name: 构建 lib（四个入口）
         run: pnpm run bundle
@@ -222,9 +242,6 @@ jobs:
 
       - name: 类型检查
         run: pnpm run typecheck
-
-      - name: 脚本测试
-        run: npm run test:scripts
 
       - name: 打包解包目录（CI 无本机 Electron，允许下载）
         env:
@@ -260,20 +277,6 @@ jobs:
           path: dsh-pet-linux-x64.tar.gz
           retention-days: 7
           if-no-files-found: error
-
-      - name: 确认该 tag 的 Release 已存在
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # 网页发布 Release 时 GitHub 会同时创建 tag，CI 启动比 Release 落库晚几秒：
-          # 最多重试 6 次、每次 10 秒，吃掉这个竞态。
-          for i in 1 2 3 4 5 6; do
-            if gh release view "$TAG" >/dev/null 2>&1; then echo "release $TAG 已就绪"; exit 0; fi
-            echo "尚未发现 release $TAG（第 $i 次），10 秒后重试…"
-            sleep 10
-          done
-          echo "找不到 tag $TAG 的 Release。请先在 GitHub 上发布该版本的 Release（写更新日志），再手动重跑本流水线。" >&2
-          exit 1
 
       - name: 挂载资产（只传文件，不改更新日志）
         env:

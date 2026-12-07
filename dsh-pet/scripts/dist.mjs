@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * 打包双击可运行的桌宠应用，是 electron-builder 的薄封装，产物只有「解包目录」一种形态。
- * 只出解包目录：portable 是 NSIS 自解压壳，每次启动都要把整个应用目录解压到 %TEMP%，对 Electron 体量得不偿失；
- * nsis 安装包对自用与绿色分发没有增量价值，故不提供。
+ * 打包双击可运行的桌宠应用，是 electron-builder 的薄封装。产物形态由 electron-builder.yml 决定
+ * （Windows 默认出 dir 解包目录 + nsis 安装包）；第二个命令行参数可覆盖成单一种类。
+ * 不做 portable：它是 NSIS 自解压壳，每次启动都要把整个应用目录解压到 %TEMP%，对 Electron 体量得不偿失。
  * 平台取第一个命令行参数（win32 / linux），缺省为当前平台；macOS 未提供（没有签名与分发链）。
  * 不下载 Electron：默认只认本机已解压目录，找不到就明确失败，避免本地开发被静默拉走一百多兆；
  * 只有设了 DSH_PET_ALLOW_ELECTRON_DOWNLOAD=1 才交回 electron-builder 自行下载（CI 用）。
@@ -72,7 +72,8 @@ if (!spec) {
   console.error(`[dist] 不支持的平台：${platform}（可选 ${Object.keys(PLATFORMS).join(' / ')}，缺省为当前平台）`);
   process.exit(2);
 }
-const target = 'dir';
+/** 打包形态：缺省交给 electron-builder.yml 的 target；传参（如 nsis / dir）时只出那一种。 */
+const target = process.argv[3];
 
 const electronDist = resolveElectronDist();
 /** mirror 默认 npmmirror：本机 github.com 不通；CI 上可用环境变量覆盖成官方源 */
@@ -95,12 +96,16 @@ if (electronDist) {
 
 console.log(`[dist] electron dist: ${electronDist ?? '(无 → 由 electron-builder 下载)'}`);
 console.log(`[dist] platform:      ${platform}`);
-console.log(`[dist] target:        ${target}`);
-console.log(`[dist] 输出目录:      dist-app/${spec.unpacked}`);
+console.log(`[dist] target:        ${target ?? '(按 electron-builder.yml)'}`);
+console.log(`[dist] 输出目录:      dist-app/`);
 // 直接调用 electron-builder 的 CLI 文件而不经 `pnpm exec`：安装路径可能含单引号，
 // 走 shell 传参会被切碎；node 直接 spawn 没有这层转义问题。
 const cli = join(root, 'node_modules', 'electron-builder', 'out', 'cli', 'cli.js');
-const args = [cli, spec.flag, target];
+// 显式 --publish never：CI 里 builder 会按环境变量判定成"要发布"，没配 GH_TOKEN 就在打包末尾炸掉
+// （实测 v26.15.3，日志 "Implicit publishing triggered by CI detection"）。发布由流水线单独做。
+const args = [cli, spec.flag];
+if (target) args.push(target);
+args.push('--publish', 'never');
 if (electronDist) args.push(`--config.electronDist=${electronDist}`);
 const child = spawn(process.execPath, args, {
   cwd: root,

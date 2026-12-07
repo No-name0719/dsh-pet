@@ -43,13 +43,28 @@ electronVersion: 45.5.0
 # electronDist 由 scripts/dist.mjs 经 `--config.electronDist=<本机解压目录>` 传入：
 # 这个字段不做 ${env.*} 宏展开（实测会原样当成路径），所以不能写死在 YAML 里。
 
-# 只出「解包目录」一种形态：分发时把 win-unpacked 整个压成 zip 即可（绿色版）。
-# 不做 portable（每次启动自解压，慢）也不做 nsis（安装包对自用场景没有增量价值）——
-# 真要回归安装包，把 target 改回 [nsis] 并补回 nsis 段（向导/快捷方式/卸载登记）即可。
+# 出两种形态：dir 是绿色解包目录（zip 分发），nsis 是安装包（向导 + 快捷方式 + 卸载登记）。
+# 不做 portable：它是 NSIS 自解压壳，每次启动都要把整个目录解到 %TEMP%，对 Electron 体量得不偿失。
+# 默认按本文件的 target 出两份；`node scripts/dist.mjs win32 nsis` 可只出其中一种。
 win:
   icon: assets/logo.png
   target:
     - dir
+    - nsis
+
+# NSIS 安装包：默认按用户安装到 %LOCALAPPDATA%\Programs，不申请管理员、不改系统级路径，
+# 与「没有代码签名、自用为主」的定位一致。卸载保留用户数据（~/.dsh/dsh-pet 本就不在安装目录里）。
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: dsh-pet
+  uninstallDisplayName: dsh-pet
+  deleteAppDataOnUninstall: false
+  artifactName: ${name}-${version}-setup.${ext}
 
 # Linux 与 Windows 同构：只出解包目录（绿色包），分发时整个压成 tar.gz。
 # 必须用 tar 而不是 zip：zip 不保留 Unix 权限位，解压后 `dsh-pet` 没有 +x，用户只会看到「双击没反应」。
