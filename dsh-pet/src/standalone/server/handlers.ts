@@ -10,6 +10,7 @@ import { type IncomingMessage, type ServerResponse } from 'node:http';
 import { rejectRequest } from '../request-security.ts';
 import type { ModelDiscoveryInput } from '../ai-provider/types.ts';
 import type { ScreenWatchService } from '../watch/service.ts';
+import type { UpdateService } from '../update/service.ts';
 import { sendJson } from './respond.ts';
 
 /** 写操作的一分钟窗口上限：设置保存与看屏幕配置共用同一条口径。 */
@@ -223,6 +224,90 @@ export function watchLookHandler(
       sendJson(res, 200, { ...(await watch.lookNow()), status: watch.status() });
     } catch {
       sendJson(res, 200, { ok: false, reason: 'generate-error', message: '看屏幕失败', status: watch.status() });
+    }
+  };
+}
+
+/** 检查更新的出网请求上限：一分钟十次，够手动连点，又不至于把 GitHub 打爆。 */
+const UPDATE_CHECKS_PER_MINUTE = 10;
+
+/** 两次安装之间的最小间隔（毫秒）：安装要退出进程，短时间重复请求只该被拒。 */
+const UPDATE_APPLY_COOLDOWN_MS = 30_000;
+
+/**
+ * 创建「更新版本」的处理器：GET 只回本地状态（不发网络），POST 才去查远端。
+ *
+ * 页面打开时不自动出网，符合「点检查更新才查」的约定；失败也回 200，
+ * 能不能更新写在 canUpdate / error 里，HTTP 状态只表达请求本身能不能处理。
+ * @param update - 更新服务；缺省表示当前模式没有这项能力。
+ * @returns 处理请求的异步函数。
+ */
+export function updateHandler(
+  update: UpdateService | undefined,
+): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  let windowStart = Date.now();
+  let count = 0;
+  return async (req, res) => {
+    if (!update) {
+      rejectRequest(res, 503, '当前模式不支持更新检查');
+      return;
+    }
+    if (req.method === 'GET') {
+      sendJson(res, 200, update.status());
+      return;
+    }
+    if (req.method !== 'POST') {
+      rejectRequest(res, 405, '仅支持 GET 或 POST');
+      return;
+    }
+    if (Date.now() - windowStart >= 60000) {
+      windowStart = Date.now();
+      count = 0;
+    }
+    count += 1;
+    if (count > UPDATE_CHECKS_PER_MINUTE) {
+      rejectRequest(res, 429, '检查过于频繁，请稍后再试');
+      return;
+    }
+    try {
+      sendJson(res, 200, await update.check());
+    } catch {
+      const status = update.status();
+      sendJson(res, 200, { ...status, canUpdate: false, error: '检查更新失败，请稍后重试。' });
+    }
+  };
+}
+
+/**
+ * 创建「下载并安装」的处理器（POST，无请求体）。
+ *
+ * 成功后应用会在约 1.5 秒后退出、由安装脚本重启；响应必须先发出再退出。
+ * @param update - 更新服务；缺省表示当前模式没有这项能力。
+ * @returns 处理请求的异步函数。
+ */
+export function updateApplyHandler(
+  update: UpdateService | undefined,
+): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  let lastApply = 0;
+  return async (req, res) => {
+    if (!update) {
+      rejectRequest(res, 503, '当前模式不支持更新');
+      return;
+    }
+    if (req.method !== 'POST') {
+      rejectRequest(res, 405, '仅支持 POST');
+      return;
+    }
+    const now = Date.now();
+    if (now - lastApply < UPDATE_APPLY_COOLDOWN_MS) {
+      sendJson(res, 200, { started: false, tag: '', error: '刚刚已经点过一次了，等安装结束再试。' });
+      return;
+    }
+    lastApply = now;
+    try {
+      sendJson(res, 200, await update.apply());
+    } catch {
+      sendJson(res, 200, { started: false, tag: '', error: '更新失败，请稍后重试。' });
     }
   };
 }

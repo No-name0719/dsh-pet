@@ -18,10 +18,13 @@ import {
   modelsHandler,
   settingsHandler,
   testHandler,
+  updateApplyHandler,
+  updateHandler,
   watchHandler,
   watchLookHandler,
   type StandaloneServerOptions,
 } from '../standalone/server.ts';
+import type { UpdateService } from '../standalone/update/service.ts';
 import { sendIcon } from '../standalone/server/respond.ts';
 import { readChatPanelScript } from '../standalone/chat-panel-asset.ts';
 import { readSettingsIcon } from '../standalone/icon.ts';
@@ -33,6 +36,8 @@ interface RouterDeps {
   ai?: StandaloneServerOptions['ai'];
   /** 看屏幕服务；缺省表示当前模式没有这项能力。 */
   watch?: StandaloneServerOptions['watch'];
+  /** 更新服务；缺省表示当前模式没有这项能力。 */
+  update?: UpdateService;
   log(message: string): void;
   status(port: number): unknown;
   landingPage(port: number): string;
@@ -62,6 +67,8 @@ export function startRouter(
     '/standalone-ai/balance': balance,
     '/standalone-ai/watch': watchHandler(deps.watch),
     '/standalone-ai/watch/look': watchLookHandler(deps.watch),
+    '/standalone-ai/update': updateHandler(deps.update),
+    '/standalone-ai/update/apply': updateApplyHandler(deps.update),
   };
   let boundPort = 0;
 

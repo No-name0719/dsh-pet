@@ -46,6 +46,7 @@ export const settingsPage = `<!doctype html>
 <div class="footer"><p class="status" id="status" role="status" aria-live="polite">正在读取本机设置…</p><button id="save" class="btn primary" type="submit" disabled>保存</button></div>
 </form>
 <div id="watch-card"></div>
+<div id="update-card"></div>
 </div>
 </section>
 <section class="panel" id="panel-chat" role="tabpanel" aria-labelledby="tab-chat">

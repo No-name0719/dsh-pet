@@ -12,6 +12,8 @@ export {
   modelsHandler,
   settingsHandler,
   testHandler,
+  updateApplyHandler,
+  updateHandler,
   watchHandler,
   watchLookHandler,
 } from './server/handlers.ts';

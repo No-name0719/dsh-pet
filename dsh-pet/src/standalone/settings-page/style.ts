@@ -132,6 +132,7 @@ input:disabled,select:disabled,textarea:disabled{background:var(--dsw-static-neu
 .gridTight{margin-top:14px}
 .fieldTight{margin:0}
 .fineprint{margin:8px 0 0;font-size:12px;color:var(--dsw-alias-label-tertiary)}
+.updateNotes{margin:8px 0 0;padding:8px 10px;max-height:180px;overflow:auto;white-space:pre-wrap;font:12px/1.6 ui-monospace,"SF Mono",Consolas,monospace;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm)}
 .petBar{display:flex;align-items:center;gap:8px;margin:0 0 10px}
 .select{position:relative}
 .selectTrigger{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:36px;padding:7px 10px;border:1px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font:inherit;font-size:14px;text-align:left;cursor:pointer}

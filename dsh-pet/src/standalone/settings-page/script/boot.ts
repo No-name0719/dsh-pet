@@ -144,6 +144,7 @@ function boot() {
   mountProtocolSelect();
   wireAiPanel();
   wireWatchPanel();
+  wireUpdateCard();
   byId('pet-save').addEventListener('click', savePets);
   window.addEventListener('beforeunload', (event) => {
     if (!state.dirty) return;

@@ -30,6 +30,7 @@ import { widgetsScript } from './settings-page/script/widgets.ts';
 import { settingsPage } from './settings-page/chrome.ts';
 import { settingsStyle } from './settings-page/style.ts';
 import { watchScript } from './settings-page/script/watch.ts';
+import { updateScript } from './settings-page/script/update.ts';
 import { DEFAULT_WATCH_CONFIG, MAX_INTERVAL_SEC, MAX_SIDE_PX, MIN_INTERVAL_SEC, MIN_SIDE_PX } from './watch/config.ts';
 
 export { settingsPage, settingsStyle };
@@ -71,6 +72,7 @@ export const settingsScript = [
     maxSide: MAX_SIDE_PX,
     defaults: DEFAULT_WATCH_CONFIG,
   }),
+  updateScript(),
   bootScript(),
   'boot();',
   '})();',

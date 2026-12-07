@@ -29,6 +29,7 @@ import { createElectronScreenCapture } from './screen-capture.ts';
 import { createBroadcastSay } from '../standalone/watch/say.ts';
 import { createWatchPlan } from '../standalone/watch/plan.ts';
 import { createScreenWatch } from '../standalone/watch/service.ts';
+import { createUpdater } from '../standalone/update/service.ts';
 import { ROUTE_SEGMENT } from '../shared/constants.ts';
 
 /**
@@ -44,6 +45,9 @@ interface WebContentsLike {
 interface ElectronApp {
   whenReady(): Promise<void>;
   requestSingleInstanceLock(): boolean;
+  /** 是否为打包后的应用：更新版本只对安装版开口子。 */
+  isPackaged: boolean;
+  quit(): void;
   exit(code?: number): void;
   commandLine: {
     appendSwitch(name: string, value?: string): void;
@@ -151,7 +155,18 @@ async function boot(): Promise<void> {
     say: createBroadcastSay({ origin: () => origin, token: () => security.token }),
   });
 
-  const server = await startRouter(routes, { security, ai, watch, log, status, landingPage });
+  // 更新版本：只对安装版 Windows 生效；开发模式（源码跑）由运行时报「不支持」，页面只提示。
+  const updater = createUpdater({
+    home: dshHomeDir(),
+    currentVersion: packageVersion(packageRoot),
+    platform: process.platform,
+    packaged: app.isPackaged,
+    execPath: process.execPath,
+    quit: () => app.quit(),
+    log,
+  });
+
+  const server = await startRouter(routes, { security, ai, watch, update: updater, log, status, landingPage });
   port = server.port;
   origin = `http://127.0.0.1:${port}`;
   log(`本机服务 ${origin}`);
