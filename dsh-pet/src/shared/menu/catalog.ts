@@ -4,8 +4,11 @@
 export const MENU_ORDER = [
   'open-site',
   'show-balance',
+  // 「查询列表」：列出全部已注册的余额服务商，点一项就用那一家查一次；排在「查看余额」之后。
+  'balance-list',
   'show-environment',
   'todo',
+  'note',
   'whisper',
   'chat',
   'meme',
@@ -26,8 +29,10 @@ export type MenuItemId = (typeof MENU_ORDER)[number];
 export const MENU_LABELS: Readonly<Record<MenuItemId, string>> = {
   'open-site': '打开软件 / 网站',
   'show-balance': '查看余额',
+  'balance-list': '查询列表',
   'show-environment': '查询天气',
   todo: '待办事项',
+  note: '笔记',
   whisper: '碎碎念',
   chat: '对话',
   meme: '配图',

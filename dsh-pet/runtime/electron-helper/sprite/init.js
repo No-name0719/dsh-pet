@@ -76,6 +76,7 @@ Object.assign(PetSprite.prototype, {
     this.menuItems = [];
     // 右键菜单（统一自绘组件，两端共用同一份：树+渲染均来自 shared-core）
     this.menuOpen = false; // 菜单开启期间强制整窗可交互（悬停菜单不触发穿透翻转）
+    this.menuPending = false; // 正在拉余额服务商目录准备打开菜单（避免连按右键叠开两个）
     this.menuClose = null; // 当前菜单的 close()（打开时挂载，关闭后置空）
     // 余额气泡
     this.bubbleOn = false;
@@ -141,6 +142,9 @@ Object.assign(PetSprite.prototype, {
     // todoPanel 是面板句柄（占气泡槽，节点塞在 this.bubble 里），todoOpen 是穿透守卫标记。
     this.todoPanel = null;
     this.todoOpen = false;
+    // 笔记面板：同一套。两个面板互斥（打开一个就关掉另一个），避免单槽里互相抢。
+    this.notePanel = null;
+    this.noteOpen = false;
   },
 
   /** 建 DOM 并把首帧位置落到窗口；布局数值全部来自上面算好的 geometry。 */
@@ -263,7 +267,7 @@ Object.assign(PetSprite.prototype, {
         // 切走时松手收不到 keyup：不在这里收尾，录音会一直开到 24 秒上限
         this.hearHold.release();
         if (this.dragState.active) this.onPointerUp();
-        if (!this.chatOpen && !this.todoOpen) this.setInteractive(false);
+        if (!this.chatOpen && !this.todoOpen && !this.noteOpen) this.setInteractive(false);
       },
       { signal: ac.signal },
     );
@@ -275,7 +279,9 @@ Object.assign(PetSprite.prototype, {
         this.hoverBody = false;
         this.setTip(false);
       }
-      if (!this.chatOpen && !this.todoOpen && !this.dragState.active) this.setInteractive(false);
+      if (!this.chatOpen && !this.todoOpen && !this.noteOpen && !this.dragState.active) {
+        this.setInteractive(false);
+      }
     };
     window.addEventListener('mouseleave', onLeave, { signal: ac.signal });
     document.addEventListener('mouseleave', onLeave, { signal: ac.signal });

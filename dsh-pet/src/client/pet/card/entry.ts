@@ -16,11 +16,13 @@ import { captureDisplayFrame } from '../../../shared/chat/capture.ts';
 import { displayOfHotkey } from '../../../shared/display-hotkey.ts';
 import { SLEEP_HOTKEY_HINT, isSleepHotkey } from '../../../shared/sleep-hotkey.ts';
 import { TODO_HOTKEY_HINT, isTodoHotkey } from '../../../shared/todo/hotkey.ts';
+import { NOTE_HOTKEY_HINT, isNoteHotkey } from '../../../shared/note/hotkey.ts';
 import type { PetDisplay } from '../../../shared/types.ts';
 import { bindOpenChat } from './open-chat.ts';
 import { registerPetChatHandle } from './registry.ts';
 import {
   applyMenuConfig,
+  balanceProvidersBranch,
   buildMemeBranch,
   buildMenuTree,
   buildMoreBranch,
@@ -31,6 +33,7 @@ import {
   type MenuNode,
 } from '../../../shared/menu.ts';
 import { ROUTE_PATH } from '../../../shared/constants.ts';
+import { fetchBalanceProviders } from '../../../shared/state.ts';
 import { TOOLTIP_GAP_RATIO, tooltipPlacement } from '../../../shared/tooltip.ts';
 import type { MenuMoreItem } from '../../../shared/menu.ts';
 import type { CardLive } from './live.ts';
@@ -69,6 +72,10 @@ export interface CardEntryInput {
   showTodo: () => void;
   /** 开关待办面板：D 键用，已开则收起。 */
   toggleTodo: () => void;
+  /** 打开笔记面板：同样占气泡槽，显隐归气泡单槽管。 */
+  showNote: () => void;
+  /** 开关笔记面板：N 键用，已开则收起。 */
+  toggleNote: () => void;
   /** 悬浮提示节点：位置由本模块直接写 style。 */
   tipRef: ReactNS.MutableRefObject<HTMLDivElement | null>;
   /** 舞台节点：对话弹窗贴命中区右上角。 */
@@ -85,6 +92,8 @@ export interface CardEntry {
   openChat: (image?: File) => void;
   /** 打开待办面板（右键菜单入口）。 */
   openTodo: () => void;
+  /** 打开笔记面板（右键菜单入口）。 */
+  openNote: () => void;
   /** 指针进入：先摆位再显示。 */
   onPointerEnter: (e: ReactNS.PointerEvent<HTMLDivElement>) => void;
   /** 指针离开：收起提示。 */
@@ -101,11 +110,26 @@ export function createCardEntry(rt: CardEntryRuntime) {
   const { useEffect, useRef } = rt;
 
   return function useCardEntry(input: CardEntryInput): CardEntry {
-    const { card, cfgRef, drag, live, menuItemsRef, motion, runMenuAction, showTodo, stage, tipRef, toggleTodo } =
-      input;
+    const {
+      card,
+      cfgRef,
+      drag,
+      live,
+      menuItemsRef,
+      motion,
+      runMenuAction,
+      showNote,
+      showTodo,
+      stage,
+      tipRef,
+      toggleNote,
+      toggleTodo,
+    } = input;
     // 右键菜单与对话弹窗当前的句柄，卸载或重开前清理。对话弹窗还要按住说话遥控开录/收尾。
     const menuRef = useRef<{ close: () => void } | null>(null);
     const chatRef = useRef<ChatDialogMount | null>(null);
+    // 打开菜单前要拉一次余额服务商目录：这期间再按右键不叠开第二个菜单。
+    let menuOpening = false;
 
     /** 把提示框摆到光标右下，放不下时翻边并夹回视口。
      *  直接写 DOM style：每次鼠标移动都走 React 状态会让整个 PetCard 重渲染。
@@ -179,6 +203,9 @@ export function createCardEntry(rt: CardEntryRuntime) {
     /** 打开待办面板：面板占气泡槽，重复点击是幂等的。 */
     const openTodo = (): void => showTodo();
 
+    /** 打开笔记面板：同样占槽，幂等。 */
+    const openNote = (): void => showNote();
+
     /** 「按住说话」按下：弹窗没开就先开一个，再让它开录；已开着就直接在它上面开录。 */
     const startChatHear = (): void => {
       if (!chatRef.current) openChat();
@@ -238,6 +265,9 @@ export function createCardEntry(rt: CardEntryRuntime) {
     // 待办开关同样只在悬停时生效；存 ref 是因为它每次渲染都新建，闭包会捕获旧的那份。
     const toggleTodoRef = useRef(toggleTodo);
     toggleTodoRef.current = toggleTodo;
+    // 笔记同理：N 键只在悬停时生效，闭包里要拿最新的那份。
+    const toggleNoteRef = useRef(toggleNote);
+    toggleNoteRef.current = toggleNote;
     // 睡觉同样是切换语义：按下的那一刻现读状态，决定发 /sleep 还是 /wake（与菜单那一项同一件事）。
     const toggleSleepRef = useRef<() => void>(() => {});
     toggleSleepRef.current = () => {
@@ -319,9 +349,14 @@ export function createCardEntry(rt: CardEntryRuntime) {
           toggleSleepRef.current();
           return;
         }
-        if (!isTodoHotkey(e)) return;
+        if (isTodoHotkey(e)) {
+          e.preventDefault();
+          toggleTodoRef.current();
+          return;
+        }
+        if (!isNoteHotkey(e)) return;
         e.preventDefault();
-        toggleTodoRef.current();
+        toggleNoteRef.current();
       };
       const onKeyUp = (e: KeyboardEvent): void => hearHold.onKeyUp(e);
       document.addEventListener('keydown', onKeyDown, true);
@@ -336,60 +371,78 @@ export function createCardEntry(rt: CardEntryRuntime) {
     live.current.placeTip = placeTip;
     live.current.tipOn = () => card.state.tipOn;
 
-    /** 打开右键菜单。 */
+    /** 打开右键菜单：先取余额服务商目录（「查询列表」子菜单需要它），再按默认结构挂载。 */
+    const openMenu = async (clientX: number, clientY: number): Promise<void> => {
+      if (menuOpening) return;
+      menuOpening = true;
+      try {
+        // 工具项与动作树；「查看余额」无条件显示，手动请求不受开关限制。
+        // 第三方菜单项统一收在「更多」下：label 唯一的平铺，重名的按 owner 分子菜单（见 buildMoreBranch）。
+        const more = buildMoreBranch(menuItemsRef.current);
+        // 「配图」：按配置里的清单分成「纳入对话的配图 / 其他」，点一张就用它说一句。
+        // 没有可用图时返回 null，整项不出现（不占一个点开是空的菜单）。
+        // 缩略图靠 /pic/memes/<素材根>/<名称>.png：素材根就是拍平时写入的条目 key。
+        const pic = cfgRef.current;
+        const memes = buildMemeBranch(pic, (name) => memeThumbUrl(ROUTE_PATH, pic.assetRoot, name));
+        // 「查询列表」：列出全部已注册的余额服务，点一项就用那一家查一次；目录拿不到时整项不出现。
+        const providers = await fetchBalanceProviders(ROUTE_PATH + '/balance/providers');
+        const balanceList = providers ? balanceProvidersBranch(providers) : null;
+        // 睡觉/起来是同一个入口的两种文案：睡着时点它等于叫醒（与「点击宠物」同义）。
+        // 该条目没配 animations.sleep 就整项不出现——与配置注释「不写 = 没有睡觉功能」一致。
+        const asleep = live.current.flow?.sleeping() ?? false;
+        const canSleep = (cfgRef.current.animations.sleep ?? []).length > 0;
+        const sleepItem: MenuNode = asleep
+          ? { label: '起来', action: 'wake', hint: SLEEP_HOTKEY_HINT }
+          : { label: '睡觉', action: 'sleep', hint: SLEEP_HOTKEY_HINT };
+        // 顺序与桌面端同一排法：余额 / 查询列表 / 待办 / 笔记 / 碎碎念 / 对话 / 配图 / 睡觉 → 动作树 → 显示位置 / 回到初始位置。
+        // 桌面专属的两项（打开软件、重载配置）在网页端没有对应动作，不出现。
+        const tools: MenuNode[] = [
+          { label: MENU_LABELS['show-balance'], action: 'show-balance' },
+          ...(balanceList ? [balanceList] : []),
+          { label: MENU_LABELS['show-environment'], action: 'show-environment' },
+          { label: MENU_LABELS.todo, action: 'todo', hint: TODO_HOTKEY_HINT },
+          { label: MENU_LABELS.note, action: 'note', hint: NOTE_HOTKEY_HINT },
+          { label: MENU_LABELS.whisper, action: 'whisper' },
+          { label: MENU_LABELS.chat, action: 'chat', hint: CHAT_HOTKEY_HINT },
+          ...(memes ? [memes] : []),
+          ...(canSleep ? [sleepItem] : []),
+        ];
+        const tail: MenuNode[] = [
+          // 显示位置子菜单与桌面端同一份；改成不含 web 的值后本宠物会从页面消失。
+          displayMenuBranch(),
+          { label: MENU_LABELS.home, action: 'home' },
+        ];
+        // 条目级 menu 决定一级显示哪些项、什么顺序；没配（或空数组）时原样返回，默认菜单不变。
+        const tree = applyMenuConfig(
+          [...tools, ...buildMenuTree(cfgRef.current.animations), ...tail, ...(more ? [more] : [])],
+          cfgRef.current.menu,
+        );
+        if (!tree.length) return;
+        motion.flight.stop(); // 菜单弹出前停住飞行中的宠物。
+        motion.stopMove(); // 菜单悬停期间宠物不漫游。
+        if (menuRef.current) menuRef.current.close();
+        menuRef.current = mountContextMenu({
+          tree,
+          x: clientX,
+          y: clientY,
+          onAction: runMenuAction,
+          // 菜单被点外或 Esc 关闭时置空句柄，避免残留引用。
+          onClose: () => {
+            if (menuRef.current) menuRef.current = null;
+          },
+        });
+      } finally {
+        menuOpening = false;
+      }
+    };
+
+    /** 右键入口：同步拦住浏览器菜单，再异步打开（打开前要拉一次余额服务商目录）。 */
     const handleContextMenu = (e: ReactNS.MouseEvent<HTMLDivElement>): void => {
-      // 工具项与动作树；「查看余额」无条件显示，手动请求不受开关限制。
-      // 第三方菜单项统一收在「更多」下：label 唯一的平铺，重名的按 owner 分子菜单（见 buildMoreBranch）。
-      const more = buildMoreBranch(menuItemsRef.current);
-      // 「配图」：按配置里的清单分成「纳入对话的配图 / 其他」，点一张就用它说一句。
-      // 没有可用图时返回 null，整项不出现（不占一个点开是空的菜单）。
-      // 缩略图靠 /pic/memes/<素材根>/<名称>.png：素材根就是拍平时写入的条目 key。
-      const pic = cfgRef.current;
-      const memes = buildMemeBranch(pic, (name) => memeThumbUrl(ROUTE_PATH, pic.assetRoot, name));
-      // 睡觉/起来是同一个入口的两种文案：睡着时点它等于叫醒（与「点击宠物」同义）。
-      // 该条目没配 animations.sleep 就整项不出现——与配置注释「不写 = 没有睡觉功能」一致。
-      const asleep = live.current.flow?.sleeping() ?? false;
-      const canSleep = (cfgRef.current.animations.sleep ?? []).length > 0;
-      const sleepItem: MenuNode = asleep
-        ? { label: '起来', action: 'wake', hint: SLEEP_HOTKEY_HINT }
-        : { label: '睡觉', action: 'sleep', hint: SLEEP_HOTKEY_HINT };
-      // 顺序与桌面端同一排法：余额 / 待办 / 碎碎念 / 对话 / 配图 / 睡觉 → 动作树 → 显示位置 / 回到初始位置。
-      // 桌面专属的两项（打开软件、重载配置）在网页端没有对应动作，不出现。
-      const tools: MenuNode[] = [
-        { label: MENU_LABELS['show-balance'], action: 'show-balance' },
-        { label: MENU_LABELS['show-environment'], action: 'show-environment' },
-        { label: MENU_LABELS.todo, action: 'todo', hint: TODO_HOTKEY_HINT },
-        { label: MENU_LABELS.whisper, action: 'whisper' },
-        { label: MENU_LABELS.chat, action: 'chat', hint: CHAT_HOTKEY_HINT },
-        ...(memes ? [memes] : []),
-        ...(canSleep ? [sleepItem] : []),
-      ];
-      const tail: MenuNode[] = [
-        // 显示位置子菜单与桌面端同一份；改成不含 web 的值后本宠物会从页面消失。
-        displayMenuBranch(),
-        { label: MENU_LABELS.home, action: 'home' },
-      ];
-      // 条目级 menu 决定一级显示哪些项、什么顺序；没配（或空数组）时原样返回，默认菜单不变。
-      const tree = applyMenuConfig(
-        [...tools, ...buildMenuTree(cfgRef.current.animations), ...tail, ...(more ? [more] : [])],
-        cfgRef.current.menu,
-      );
-      if (!tree.length) return;
       e.preventDefault();
       e.stopPropagation(); // 不触碰 DSH 页面的菜单与右键处理。
       if (drag.isActive() || drag.justDragged()) return;
-      motion.flight.stop(); // 菜单弹出前停住飞行中的宠物。
-      motion.stopMove(); // 菜单悬停期间宠物不漫游。
-      if (menuRef.current) menuRef.current.close();
-      menuRef.current = mountContextMenu({
-        tree,
-        x: e.clientX,
-        y: e.clientY,
-        onAction: runMenuAction,
-        // 菜单被点外或 Esc 关闭时置空句柄，避免残留引用。
-        onClose: () => {
-          if (menuRef.current) menuRef.current = null;
-        },
+      void openMenu(e.clientX, e.clientY).catch((error: unknown) => {
+        console.warn('[dsh-pet] 打开右键菜单异常', error);
       });
     };
 
@@ -405,6 +458,7 @@ export function createCardEntry(rt: CardEntryRuntime) {
         card.actions.setTipOn(false);
       },
       openChat,
+      openNote,
       openTodo,
       placeTip,
     };

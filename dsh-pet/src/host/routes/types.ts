@@ -16,6 +16,7 @@ import type { PetImageRef } from '../image-attachment.ts';
 import type { LockStore } from '../lock.ts';
 import type { FileLogger } from '../log-file.ts';
 import type { MenuRegistry } from '../menu.ts';
+import type { NoteStore } from '../note/store.ts';
 import type { PageVisibilityStore } from '../page-visibility.ts';
 import type { PlaybackStore } from '../playback.ts';
 import type { PoseStore } from '../pose.ts';
@@ -81,6 +82,8 @@ export interface PetRouteDeps {
   readonly pageVisibility: PageVisibilityStore;
   /** 待办清单（单个 JSON 文件，读改写串行）。 */
   readonly todos: TodoStore;
+  /** 笔记清单（单个 JSON 文件，读改写串行）。 */
+  readonly notes: NoteStore;
   /** 工作状态联动快照。 */
   readonly workStatus: WorkStatusStore;
   /** 外部写入用的固定会话 id。 */
@@ -133,8 +136,9 @@ export interface PetRouteDeps {
   readonly thumbUserRoot: string;
   /** 用户表情包目录。 */
   readonly memesUserRoot: string;
-  /** 刷新余额（manual 表示用户主动触发；petId 表示这次只让该宠物显示，缺省不写归属）。 */
-  readonly refreshBalance: (manual?: boolean, petId?: string) => Promise<void>;
+  /** 刷新余额（manual 表示用户主动触发；petId 表示这次只让该宠物显示，缺省不写归属；
+   *  provider 表示本次改用这一家服务商查，缺省仍按配置 → 跟随当前对话服务商）。 */
+  readonly refreshBalance: (manual?: boolean, petId?: string, provider?: string) => Promise<void>;
   /** 查此刻的环境（城市 + 天气）；fresh 为真时跳过缓存强制重查。 */
   readonly environment: (opts?: { fresh?: boolean; city?: string }) => Promise<EnvironmentFacts>;
   /** 生成一条碎碎念；image 给了就用这张图（需在池内），缺省 = 按配置随机抽一张或纯文本。

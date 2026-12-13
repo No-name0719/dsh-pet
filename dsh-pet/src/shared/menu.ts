@@ -13,6 +13,7 @@ export {
   ACTIVITY_MENU_LABELS,
   MORE_MENU_LABEL,
   activityMenuBranch,
+  balanceProvidersBranch,
   buildMenuTree,
   buildMoreBranch,
   displayMenuBranch,

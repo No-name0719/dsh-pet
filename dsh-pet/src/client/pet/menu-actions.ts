@@ -35,6 +35,8 @@ export interface MenuActionDeps {
   openChat: () => void;
   /** 打开待办面板。 */
   openTodo: () => void;
+  /** 打开笔记面板。 */
+  openNote: () => void;
   /** 上报点播回执。 */
   report: (playbackId: string, status: 'failed', reason: string) => void;
   /** 显示位置切换后，把宿主回的成品聚合交给容器重渲染。 */
@@ -146,6 +148,21 @@ export function createMenuActions(deps: MenuActionDeps): MenuActions {
       fireAction(ROUTE_PATH + '/balance?pet=' + encodeURIComponent(petId) + '&surface=any', '余额刷新动作');
       return;
     }
+    if (leaf.action === 'show-balance-provider') {
+      // 「查询列表」点的那一家：只覆盖本次刷新用的服务商，不写配置；宿主未注册该 id 时余额叶子回 unsupported。
+      const provider = leaf.provider;
+      if (!provider) return;
+      console.info('[dsh-pet] 菜单查询余额服务 pet=' + petId + ' provider=' + provider);
+      fireAction(
+        ROUTE_PATH +
+          '/balance?pet=' +
+          encodeURIComponent(petId) +
+          '&surface=any&provider=' +
+          encodeURIComponent(provider),
+        '余额刷新动作',
+      );
+      return;
+    }
     if (leaf.action === 'show-environment') {
       // 与余额同一套：宿主强制刷新并写 sections.env，气泡由 /state 驱动。
       // surface=any：点菜单的这一端不一定就是渲染端，宿主只按 petId 记给气泡。
@@ -168,6 +185,10 @@ export function createMenuActions(deps: MenuActionDeps): MenuActions {
     }
     if (leaf.action === 'todo') {
       deps.openTodo();
+      return;
+    }
+    if (leaf.action === 'note') {
+      deps.openNote();
       return;
     }
     if (leaf.action === 'set-display') {
