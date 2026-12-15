@@ -223,6 +223,7 @@ Object.assign(PetSprite.prototype, {
           // customPos 语义 = 宠物中心的比例（position() 用 rx*W - halfW 还原左上角），松手无边界夹取
           this.customPos = { rx: (px + this.halfW) / VIEW.w, ry: (py + this.halfH) / VIEW.h };
           this.position();
+          this.persistState();
           // 释放后的最终窗口位置：冒烟断言「释放不位移」用
           window.__dshPetDebug.lastDragRelease = { x: this.pos.x, y: this.pos.y };
         }

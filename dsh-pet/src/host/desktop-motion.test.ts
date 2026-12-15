@@ -121,6 +121,7 @@ function makeMotionSprite(areas: Rect[] = [AREA]) {
     sendBounds(this: { pos: { x: number; y: number } }, x: number, y: number) {
       this.pos = { x: Math.round(x), y: Math.round(y) };
     },
+    persistState() {},
     playOnce(this: { anim: string }, name: string) {
       played.push(name);
       this.anim = name;

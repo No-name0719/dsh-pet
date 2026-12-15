@@ -19,8 +19,29 @@ const { decideWindowIgnore } = require('../pointer-target.js');
  * @param deps.petRoute - 宠物路由前缀。
  * @param deps.areaSelect - 全屏框选层能力（main/area-select.js）：开窗、收结果、取消。
  * @param deps.notify - 系统通知发送器（main/notify.js）。
+ * @param deps.petState - 会话状态仓库（main/pet-state.js）；缺省时不持久化。
  */
-function registerIpc({ ipcMain, petWindows, shell, openTarget, petRoute, areaSelect, notify }) {
+function registerIpc({ ipcMain, petWindows, shell, openTarget, petRoute, areaSelect, notify, petState }) {
+  /** 只认登记在宠物窗口表里的发送方，返回它对应的宠物 id。 */
+  const petIdOf = (sender) => {
+    for (const [id, win] of petWindows.state.windows) {
+      if (!win.isDestroyed() && win.webContents === sender) return id;
+    }
+    return null;
+  };
+
+  // 会话状态：渲染端只能读写自己窗口对应的宠物，不能借参数碰别的宠物。
+  // load 必须同步返回，否则首帧会先按配置角落摆一次再跳回去。
+  ipcMain.on('pet:state-load', (event, petId) => {
+    const id = petIdOf(event.sender);
+    event.returnValue = id && typeof petId === 'string' && petId === id ? (petState?.get(id) ?? null) : null;
+  });
+  ipcMain.on('pet:state-save', (event, petId, state) => {
+    const id = petIdOf(event.sender);
+    if (!id || petId !== id) return;
+    petState?.save(id, state);
+  });
+
   // 宠物窗口跟随：renderer 逐帧上报窗口内容区位置/尺寸
   ipcMain.on('pet:set-bounds', (event, bounds) => {
     const win = BrowserWindow.fromWebContents(event.sender);

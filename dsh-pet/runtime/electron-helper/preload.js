@@ -95,4 +95,12 @@ contextBridge.exposeInMainWorld('petBridge', {
   onActivityArea(cb) {
     ipcRenderer.on('pet:activity-area', (e, payload) => cb(payload));
   },
+  // 会话状态：位置与活动限制的读写。load 同步返回，赶在首帧 position() 之前恢复；
+  // 主进程按发送窗口核对 petId，写请求只接受本窗口自己的宠物。
+  loadPetState(petId) {
+    return ipcRenderer.sendSync('pet:state-load', petId) ?? null;
+  },
+  savePetState(petId, state) {
+    ipcRenderer.send('pet:state-save', petId, state);
+  },
 });

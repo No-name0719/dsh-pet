@@ -496,12 +496,13 @@ Object.assign(PetSprite.prototype, {
     if (!this.menuOpen && !this.chatOpen && !this.todoOpen) this.setInteractive(false);
   },
 
-  // 「回到初始位置」菜单：停掉漫游/移动，清掉会话位置，回到配置角落
+  // 「回到初始位置」菜单：停掉漫游/移动，清掉保存的位置，回到配置角落（活动限制不变）
   goHome() {
     this.stopThrow();
     this.stopMove();
     this.customPos = null;
     this.position();
+    this.persistState({ position: false });
   },
 
   // 「重载配置」菜单：请宿主重启桌面 Helper，与设置页「保存」同一条重启路径（宿主 POST /reload →

@@ -3,7 +3,7 @@
  * 或取消限制。
  *
  * PetSprite 由 sprite.js 定义，本文件只往原型上挂方法，必须在其后加载。
- * 状态只活在本次会话（与 customPos 同生命周期）：重开应用或「重载配置」后清除。
+ * 状态由 sprite/state.js 持久化，重开应用或「重载配置」后由它恢复。
  * 框选结果由主进程的全屏框选层经 pet:activity-area 送回；屏幕坐标在这里换算成视口坐标。
  * @module dsh-pet/runtime/electron-helper/sprite-activity
  */
@@ -46,6 +46,7 @@ Object.assign(PetSprite.prototype, {
     this.customPos = { rx: (this.pos.x + this.halfW) / VIEW.w, ry: (this.pos.y + this.halfH) / VIEW.h };
     console.log('[dsh-pet] 活动限制：固定当前位置 pet=' + this.pet.id);
     this.sayActivity('好，我就待在这儿');
+    this.persistState();
   },
 
   /** 「取消限制」：回到按显示器工作区并集自由活动。 */
@@ -57,6 +58,7 @@ Object.assign(PetSprite.prototype, {
     this.activity = null;
     console.log('[dsh-pet] 活动限制：已取消 pet=' + this.pet.id);
     this.sayActivity('活动范围不再限制');
+    this.persistState();
   },
 
   /** 「选择活动范围」：请主进程弹出全屏框选层；矩形经 pet:activity-area 回来（见 applyActivityArea）。 */
@@ -71,6 +73,24 @@ Object.assign(PetSprite.prototype, {
   },
 
   /**
+   * 框选结果（屏幕坐标）→ 视口坐标；字段非法时返回 null。
+   *
+   * 恢复保存的区域与用户新框选共用这一处换算，避免两边的原点/缩放口径写反。
+   *
+   * @param {unknown} raw - `{ x, y, width, height }`（屏幕坐标，CSS 像素）。
+   * @returns {{ x: number, y: number, width: number, height: number } | null} 视口坐标矩形。
+   */
+  activityRectFromScreen(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const x = Number(raw.x);
+    const y = Number(raw.y);
+    const width = Number(raw.width);
+    const height = Number(raw.height);
+    if (![x, y, width, height].every(Number.isFinite)) return null;
+    return { x: toLocal(x) - VIEW.x, y: toLocal(y) - VIEW.y, width: toLocal(width), height: toLocal(height) };
+  },
+
+  /**
    * 框选结果：屏幕坐标 → 视口坐标，校验尺寸后生效。
    *
    * 装不下宠物的区域不生效：直接说一句「太小」比默默把宠物夹成一条线好。
@@ -82,13 +102,9 @@ Object.assign(PetSprite.prototype, {
     // 先挡住「没有 rect」：Number(null) === 0，直接转数会把一个空载荷当成 0×0 的矩形
     const raw = payload && payload.rect && typeof payload.rect === 'object' ? payload.rect : null;
     if (!raw) return;
-    const x = Number(raw.x);
-    const y = Number(raw.y);
-    const width = Number(raw.width);
-    const height = Number(raw.height);
-    if (![x, y, width, height].every(Number.isFinite)) return;
     // 屏幕坐标 → 与 VIEW 同系的视口坐标：与 applyDeskGeometry 导入桌面几何的换算同一口径
-    const rect = { x: toLocal(x) - VIEW.x, y: toLocal(y) - VIEW.y, width: toLocal(width), height: toLocal(height) };
+    const rect = this.activityRectFromScreen(raw);
+    if (!rect) return;
     if (!S.areaFitsPet(rect, this.size)) {
       console.warn('[dsh-pet] 活动限制：范围装不下宠物 pet=' + this.pet.id + ' ' + JSON.stringify(rect));
       this.sayActivity('范围太小了，再圈大一点');
@@ -100,5 +116,6 @@ Object.assign(PetSprite.prototype, {
     this.sendBounds(this.pos.x, this.pos.y);
     console.log('[dsh-pet] 活动限制：已设定区域 pet=' + this.pet.id + ' ' + JSON.stringify(rect));
     this.sayActivity('活动范围定好了');
+    this.persistState();
   },
 });

@@ -40,7 +40,7 @@ const playClickSound = () => {
 
 // 单只宠物：行为与浏览器 PetCard 一致，纯逻辑来自 src/shared
 class PetSprite {
-  constructor(pet) {
+  constructor(pet, savedState) {
     this.pet = pet; // 这只宠物的配置段（拍平后的成品实例，条目级字段已吹入）
     // 页面级缩放（主进程对窗口 setZoomFactor）统一放大整窗：pet.size 即 CSS 像素基准，
     // 不再手工乘 CONFIG.scale；跨进程交换由 constants.js 的 toScreen/toLocal 收口。
@@ -102,8 +102,11 @@ class PetSprite {
     this.initPlayback(pet);
     this.initMotion();
     this.initPanels();
+    // 恢复必须在 buildDom() 首次 position() 之前：否则会先落到配置角落再跳回保存位置。
+    this.restoreState(savedState);
     this.buildDom();
     this.bindEvents();
+    this.flushRestoreCleanup();
   }
 
   dispose() {

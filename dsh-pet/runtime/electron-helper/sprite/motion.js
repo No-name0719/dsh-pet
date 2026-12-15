@@ -34,6 +34,7 @@ Object.assign(PetSprite.prototype, {
       } else {
         this.moveRef = null;
         this.customPos = { rx: targetRatio, ry: startYRatio };
+        this.persistState();
       }
     };
     this.moveRef = requestAnimationFrame(step);
@@ -199,6 +200,7 @@ Object.assign(PetSprite.prototype, {
         this.throwRef = null;
         this.throwState = null;
         this.customPos = { rx: (this.pos.x + this.halfW) / VIEW.w, ry: (this.pos.y + this.halfH) / VIEW.h };
+        this.persistState();
         window.__dshPetDebug.lastDragRelease = { x: this.pos.x, y: this.pos.y };
         return;
       }
@@ -240,6 +242,7 @@ Object.assign(PetSprite.prototype, {
     if (mode === 'instant' || (mode === 'line' && duration <= 0)) {
       this.sendBounds(px, py);
       this.customPos = { rx: fx, ry: fy };
+      this.persistState();
       return;
     }
     const token = ++this.posFollowToken;
@@ -256,6 +259,7 @@ Object.assign(PetSprite.prototype, {
           this.posFollow = null;
           this.sendBounds(px, py);
           this.customPos = { rx: fx, ry: fy };
+          this.persistState();
           return;
         }
         this.sendBounds(fromX + (px - fromX) * p, fromY + (py - fromY) * p);
@@ -284,6 +288,7 @@ Object.assign(PetSprite.prototype, {
         this.posFollow = null;
         this.sendBounds(px, py);
         this.customPos = { rx: fx, ry: fy };
+        this.persistState();
         return;
       }
       this.posFollow = requestAnimationFrame(step);

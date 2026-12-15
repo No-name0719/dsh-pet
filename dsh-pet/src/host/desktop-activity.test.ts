@@ -35,14 +35,17 @@ interface FakeSprite {
   activity: { mode: string; rect: unknown } | null;
   customPos: { rx: number; ry: number } | null;
   calls: string[];
+  saves: Array<{ position?: boolean } | undefined>;
   lastBounds: { x: number; y: number } | null;
   stopMove: () => void;
   stopThrow: () => void;
   sendBounds: (x: number, y: number) => void;
   showWhisper: (text: string) => void;
+  persistState: (options?: { position?: boolean }) => void;
   activityBounds: () => { minX: number; minY: number; maxX: number; maxY: number } | null;
   applyActivityArea: (payload: unknown) => void;
   setActivityFixed: () => void;
+  clearActivity: () => void;
 }
 
 /** 造一只 400 宽、落点 (100,100) 的宠物：尺寸与权限都取桌面端的真实量级。 */
@@ -58,6 +61,7 @@ function makeSprite(): FakeSprite {
   sprite.activity = null;
   sprite.customPos = null;
   sprite.calls = [];
+  sprite.saves = [];
   sprite.lastBounds = null;
   sprite.stopMove = () => sprite.calls.push('stopMove');
   sprite.stopThrow = () => sprite.calls.push('stopThrow');
@@ -65,6 +69,9 @@ function makeSprite(): FakeSprite {
     sprite.lastBounds = { x, y };
   };
   sprite.showWhisper = (text) => sprite.calls.push('say:' + text);
+  sprite.persistState = (options) => {
+    sprite.saves.push(options);
+  };
   return sprite;
 }
 
@@ -77,6 +84,7 @@ describe('applyActivityArea —— 框选结果的坐标换算与校验', () => 
       rect: { x: 1920, y: 100, width: 800, height: 600 },
     });
     assert.deepEqual(sprite.calls, ['stopThrow', 'stopMove', 'say:活动范围定好了']);
+    assert.equal(sprite.saves.length, 1, '框选生效后必须保存活动限制');
     // 当前落点 (100,100) 在新区里：原样重发一次，交给 sendBounds 夹取
     assert.deepEqual(sprite.lastBounds, { x: 100, y: 100 });
     assert.deepEqual(sprite.activityBounds(), activityBounds({ x: 1920, y: 100, width: 800, height: 600 }, 400, 124));
@@ -88,6 +96,7 @@ describe('applyActivityArea —— 框选结果的坐标换算与校验', () => 
     assert.equal(sprite.activity, null);
     assert.deepEqual(sprite.calls, ['say:范围太小了，再圈大一点']);
     assert.equal(sprite.lastBounds, null);
+    assert.equal(sprite.saves.length, 0, '装不下的区域不生效，也不应保存');
   });
 
   test('字段缺失 / 非有限值直接忽略，不改变现有状态', () => {
@@ -97,6 +106,7 @@ describe('applyActivityArea —— 框选结果的坐标换算与校验', () => 
     sprite.applyActivityArea(null);
     assert.deepEqual(sprite.activity, { mode: 'fixed', rect: null });
     assert.deepEqual(sprite.calls, []);
+    assert.equal(sprite.saves.length, 0);
   });
 });
 
@@ -107,7 +117,18 @@ describe('setActivityFixed —— 固定当前位置', () => {
     assert.deepEqual(sprite.activity, { mode: 'fixed', rect: null });
     assert.deepEqual(sprite.calls, ['stopMove', 'say:好，我就待在这儿']);
     assert.deepEqual(sprite.customPos, { rx: 300 / VIEW.w, ry: 212.5 / VIEW.h });
+    assert.equal(sprite.saves.length, 1, '固定当前位置要保存');
     // 固定模式不是区域限制：没有包围盒边界，拖拽与抛掷照常
     assert.equal(sprite.activityBounds(), null);
+  });
+
+  test('取消限制：清空活动状态并立即保存；本来就没有限制时不保存', () => {
+    const sprite = makeSprite();
+    sprite.activity = { mode: 'fixed', rect: null };
+    sprite.clearActivity();
+    assert.equal(sprite.activity, null);
+    assert.equal(sprite.saves.length, 1, '取消限制后要保存');
+    sprite.clearActivity();
+    assert.equal(sprite.saves.length, 1, '无限制时再点取消不重复写盘');
   });
 });

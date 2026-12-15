@@ -72,6 +72,7 @@ const { registerIpc } = require('./main/ipc.js');
 const { createNotifier } = require('./main/notify.js');
 const { createDisplaySync } = require('./main/displays.js');
 const { dshHomeDir, resolveUserDataDir } = require('./main/user-data.js');
+const { createPetStateStore, petStateFile } = require('./main/pet-state.js');
 
 /** Linux 指针提供者：仅在 Linux 创建；查询失败时 get() 返回 null（调用方回退 Electron 原生 API） */
 const linuxPointer = process.platform === 'linux' ? createLinuxPointer() : null;
@@ -111,10 +112,13 @@ const DPI_MARK = 'dsh-pet-primary-scale:';
 let hostGone = false;
 /** 销毁托盘图标的唯一入口；建托盘之前是空函数（管道守卫可能早于托盘就绪就触发退出）。 */
 let destroyTrayIcon = () => {};
+/** 会话状态仓库：建窗前加载，退出前 flush。 */
+let petStateStore = null;
 /** 宿主没了 → 立刻退出。这里不能再打日志：管道已断，写只会再踩同一个错误。 */
 function exitForDeadHost() {
   if (hostGone) return;
   hostGone = true;
+  petStateStore?.flush();
   // app.exit() 跳过 before-quit：不在这里显式删图标，通知区就会留一个「鼠标划过才消失」的幽灵
   destroyTrayIcon();
   app.exit(0); // 宿主消失是"环境要求我退"，不是自身崩溃，退出码 0
@@ -145,6 +149,7 @@ if (userDataDecision.fallback) {
     String(userDataDecision.error.message || userDataDecision.error),
   );
 }
+petStateStore = createPetStateStore({ file: petStateFile() });
 
 // ② 宿主探测：DSH_PET_HOST_PID 由宿主 spawn 时注入；未注入或非法 → 0 → 不探测（不误退）。
 // DPI 探测实例是一次性短命进程（父进程是 helper 而不是宿主），不参与这套机制。
@@ -294,6 +299,8 @@ destroyTrayIcon = tray.destroy;
  */
 if (process.env.DSH_PET_IN_PROCESS === '1') {
   globalThis.__dshPetRebuildUi = async () => {
+    // 同进程重建前先把手里的最新落点写下去，新窗口才能从同一份状态恢复。
+    petStateStore?.flush();
     // 框选层不属于宠物窗口：先收掉，免得发起方被销毁后留一个全屏层挡住桌面
     areaSelect.dispose();
     petWindows.closeAll();
@@ -342,6 +349,18 @@ app.whenReady().then(() => {
   void tray.start();
 
   linuxPointer?.start();
+  // 状态 IPC 必须先于建窗注册：渲染端启动后会同步读取保存的位置，晚注册就拿不到。
+  const notify = createNotifier({ Notification, nativeImage });
+  registerIpc({
+    ipcMain,
+    petWindows,
+    shell,
+    openTarget: OPEN_TARGET,
+    petRoute: PET_ROUTE,
+    areaSelect,
+    notify,
+    petState: petStateStore,
+  });
   petWindows.create();
 
   // 合盖/唤醒是任务栏按钮重建最集中的时刻：resume / unlock-screen 后把每只宠物重新摘一次。
@@ -352,8 +371,6 @@ app.whenReady().then(() => {
   powerMonitor.on('resume', reassertTaskbar);
   powerMonitor.on('unlock-screen', reassertTaskbar);
 
-  const notify = createNotifier({ Notification, nativeImage });
-  registerIpc({ ipcMain, petWindows, shell, openTarget: OPEN_TARGET, petRoute: PET_ROUTE, areaSelect, notify });
   createDisplaySync({ screen, petWindows, dpi });
 
   // 冒烟自检（默认关闭）：DSH_PET_SMOKE=1 时延时截图到 DSH_PET_SMOKE_OUT 后退出，
@@ -372,6 +389,7 @@ app.whenReady().then(() => {
 // 三条退出路径都要覆盖：① 用户/宿主请退走这里的 before-quit；② 宿主已死走 exitForDeadHost（app.exit
 // 跳过 before-quit，那里单独销毁）；③ 宿主改 display/保存配置则是先 POST /quit 请本进程自己退。
 app.on('before-quit', () => {
+  petStateStore?.flush();
   areaSelect.dispose();
   petWindows.stopTaskbarWatchdog();
   destroyTrayIcon();

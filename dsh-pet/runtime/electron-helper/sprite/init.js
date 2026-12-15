@@ -61,8 +61,8 @@ Object.assign(PetSprite.prototype, {
     this.moveRef = null;
     this.moveToken = 0;
     this.pendingMove = null;
-    this.customPos = null; // 拖拽后的会话内位置（{rx, ry} 比例）；restart 回角落
-    // 活动范围限制（仅会话内，与 customPos 同生命周期）：null = 不限；
+    this.customPos = null; // 当前落点（{rx, ry} 比例）；持久化由 sprite/state.js 负责
+    // 活动范围限制：null = 不限；
     // { mode: 'fixed' } = 只停随机链的自主走位；{ mode: 'region', rect } = 全部位移夹进这块矩形。
     this.activity = null;
     // 上一次上报给主进程的窗口落位键（见 shared 的 windowFitKey）：落位没变就不必再搬窗口，

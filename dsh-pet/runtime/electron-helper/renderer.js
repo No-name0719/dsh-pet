@@ -98,7 +98,16 @@ async function boot() {
       return;
     }
     for (const s of sprites) s.dispose();
-    sprites = [new PetSprite(pet)];
+    // 同步取回本宠物的保存状态，赶在构造函数首次 position() 前恢复；失败按首次启动处理。
+    let savedState = null;
+    if (window.petBridge && typeof window.petBridge.loadPetState === 'function') {
+      try {
+        savedState = window.petBridge.loadPetState(pet.id);
+      } catch (error) {
+        console.warn('[dsh-pet] 读取保存的桌宠状态失败 pet=' + pet.id, error);
+      }
+    }
+    sprites = [new PetSprite(pet, savedState)];
     window.__dshPetDebug.configOk = true;
     window.__dshPetDebug.spriteCount = sprites.length;
     for (const s of sprites) s.playIdle();
