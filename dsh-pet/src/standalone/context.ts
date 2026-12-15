@@ -67,6 +67,8 @@ export interface StandaloneContext {
   routes: RegisteredRoute[];
   /** 初始化期间被记录下来的异常，每项都已打日志。 */
   failures: string[];
+  /** 向伪 ctx 上注册的本地监听器分发事件。 */
+  emit(event: string, ...args: unknown[]): void;
   /** 释放全部 effect：停桌面 Helper、清周期定时器。 */
   dispose(): Promise<void>;
 }
@@ -161,18 +163,48 @@ export function createStandaloneContext(options: StandaloneContextOptions): Stan
   const disposers: Array<() => unknown> = [];
   /** 通过 provide 挂出去的服务。 */
   const services = new Map<string, unknown>();
+  /** 本地事件总线：DSH 宿主里由 Cordis 提供，独立模式用最小实现撑起 session/event。 */
+  const listeners = new Map<string, Set<(...args: unknown[]) => unknown>>();
   let disposed = false;
 
   const portOf = (): number => (typeof options.port === 'function' ? options.port() : options.port);
   const webServer = createWebServer(routes, portOf);
 
+  /** 注册本地事件监听；缺少监听器时返回空释放函数，兼容旧的无参调用。 */
+  const on = (event?: unknown, listener?: unknown): (() => void) => {
+    if (typeof event !== 'string' || typeof listener !== 'function') return () => {};
+    const callback = listener as (...args: unknown[]) => unknown;
+    let handlers = listeners.get(event);
+    if (handlers === undefined) {
+      handlers = new Set();
+      listeners.set(event, handlers);
+    }
+    handlers.add(callback);
+    return () => {
+      handlers.delete(callback);
+      if (handlers.size === 0) listeners.delete(event);
+    };
+  };
+
+  /** 同步分发本地事件；单个监听器抛错只留日志，不影响其余监听器。 */
+  const emit = (event: string, ...args: unknown[]): void => {
+    const handlers = listeners.get(event);
+    if (handlers === undefined) return;
+    for (const handler of [...handlers]) {
+      try {
+        handler(...args);
+      } catch (error) {
+        logger.error(`事件监听失败（${event}）：${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+  };
+
   const context: Record<string, unknown> = {
     effect: createEffectRunner(disposers, failures, logger),
     ...createServiceRegistry(services, () => context),
-    /** 独立模式没有 DSH 会话事件：不订阅，工作状态保持空闲。 */
-    on(): () => void {
-      return () => {};
-    },
+    /** 独立模式的 session/event 由 ./dsh-sessions 观察器经 emit 送入。 */
+    on,
+    emit,
     logger,
     webServer,
     connection: { authenticatedUrl: options.authenticatedUrl ?? ((baseUrl: string): string => baseUrl) },
@@ -206,6 +238,7 @@ export function createStandaloneContext(options: StandaloneContextOptions): Stan
     ctx: context,
     routes,
     failures,
+    emit,
     async dispose(): Promise<void> {
       if (disposed) return;
       disposed = true;

@@ -1,7 +1,7 @@
 /**
  * 系统通知引擎（浏览器半侧）：消费宿主生成的通知帧，按「聚焦不弹」发系统级 toast；
  * `main.notifyWhenFocused` 打开时不再做这道判断。
- * 这是独立于宠物的能力，只随 DSH 网页端走——桌面模式不做宠物无关的功能。
+ * 这是独立于宠物的能力；浏览器侧走本模块，独立桌面端走 runtime/electron-helper/events.js。
  * 不负责产生帧：宿主监听 DSH 事件并写进 `/state`，容器统一轮询发现 counter 变化后调 `notifyFromFrame`；
  * 中断 / 活动门等过滤也已在宿主侧完成。
  * 依赖 shared/notify.ts 的帧到文案映射、成品配置的 `main.notificationsEnabled` 总开关，

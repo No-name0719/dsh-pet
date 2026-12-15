@@ -1,5 +1,5 @@
 /**
- * 桌面 Helper 的事件联动：余额、碎碎念、第三方点播与工作状态的展示与轮询。
+ * 桌面 Helper 的事件联动：余额、碎碎念、第三方点播、工作状态与系统通知的展示与轮询。
  *
  * 展示与 tick 回调挂在 PetSprite.prototype 上，必须在 sprite.js 之后加载（顶层就改写原型）；startLoops 是全部轮询的
  * 唯一入口，boot 成功后调用。不负责动画播放与气泡渲染本身（见 sprite.js）。依赖 constants.js / sprite.js。
@@ -469,6 +469,68 @@ function applyMenuLeaf(leaf) {
   for (const s of sprites) s.menuItems = items;
 }
 
+let notifyQueue = Promise.resolve();
+
+/**
+ * 读通知图标并转成 data URL，交给主进程 nativeImage 建通知图标。
+ * 图标取不到只返回 undefined，调用方按无图标通知发送，不挡通知本身。
+ */
+async function notificationIconDataUrl(iconName) {
+  try {
+    const response = await fetch(BASE + '/pic/' + encodeURIComponent(iconName) + '.png');
+    if (!response.ok) return undefined;
+    const blob = await response.blob();
+    return await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : undefined);
+      reader.onerror = () => resolve(undefined);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 发一条系统通知：渲染端只做帧到文案映射，Electron Notification 在主进程弹。
+ * 用队列串行，避免图标异步拉取让连续通知乱序；发送失败只留日志。
+ */
+function showSystemNotification(toast) {
+  notifyQueue = notifyQueue
+    .then(async () => {
+      if (!window.petBridge || typeof window.petBridge.showNotification !== 'function') return;
+      const iconDataUrl = await notificationIconDataUrl(toast.icon);
+      window.petBridge.showNotification({ title: toast.title, body: toast.body, iconDataUrl });
+    })
+    .catch((error) => {
+      console.warn('[dsh-pet] 发送系统通知失败：' + String(error && error.message ? error.message : error));
+    });
+}
+
+/**
+ * 通知叶子 → 独立模式系统通知。
+ *
+ * 只有第一个桌面宠物窗口消费：同一进程内所有窗口轮询同一份 /state，全都消费会每只宠物各弹一份。
+ * 只在 standalone 形态启用：DSH 页面自身已有浏览器通知，避免和 DSH 内模式双弹。
+ * 总开关是 main.notificationsEnabled；notifyWhenFocused 关闭时，前台聚焦（以宠物窗口是否聚焦近似）
+ * 不打扰。通知帧在宿主侧已经过会话门与完成态活动门。
+ */
+function applyNotifyLeaf(leaf) {
+  if (OPEN_TARGET !== 'standalone' || CONFIG.petIndex !== 0) return;
+  if (!config || config.notificationsEnabled === false) return;
+  const frame = leaf ? leaf.data : null;
+  if (!frame || typeof frame !== 'object') return;
+  if (!config.notifyWhenFocused && !document.hidden && document.hasFocus()) return;
+  if (typeof S.frameToToast !== 'function') {
+    console.error('[dsh-pet] shared-core 缺少 frameToToast，无法显示系统通知');
+    return;
+  }
+  const toast = S.frameToToast(frame, undefined);
+  if (!toast) return;
+  console.log('[dsh-pet] 【弹窗】' + toast.title + (toast.body ? '：' + toast.body : ''));
+  showSystemNotification(toast);
+}
+
 /** 跑一拍 /state。返回 true = 按长轮询命中（宿主支持长轮询，可以立刻再请求）。 */
 async function pollStateOnce() {
   try {
@@ -497,6 +559,7 @@ async function pollStateOnce() {
       if (change.path === 'sections.balance') applyBalanceLeaf(change.leaf);
       else if (change.path === 'sections.env') applyEnvLeaf(change.leaf);
       else if (change.path === 'sections.workStatus') applyWorkStatusLeaf(change.leaf);
+      else if (change.path === 'sections.notify') applyNotifyLeaf(change.leaf);
       else if (change.path === 'sections.menu') applyMenuLeaf(change.leaf);
       else if (change.path.startsWith('pets.') && change.path.endsWith('.say')) {
         // 宠物 id 允许含点号：按前缀/后缀切片，绝不 split('.')

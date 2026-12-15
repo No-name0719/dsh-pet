@@ -18,8 +18,9 @@ const { decideWindowIgnore } = require('../pointer-target.js');
  * @param deps.openTarget - 菜单首项的去向：只有 web 形态在打开站点后补一次浏览器激活；桌面形态的唤窗口不经主进程（见 host/reveal.ts）。
  * @param deps.petRoute - 宠物路由前缀。
  * @param deps.areaSelect - 全屏框选层能力（main/area-select.js）：开窗、收结果、取消。
+ * @param deps.notify - 系统通知发送器（main/notify.js）。
  */
-function registerIpc({ ipcMain, petWindows, shell, openTarget, petRoute, areaSelect }) {
+function registerIpc({ ipcMain, petWindows, shell, openTarget, petRoute, areaSelect, notify }) {
   // 宠物窗口跟随：renderer 逐帧上报窗口内容区位置/尺寸
   ipcMain.on('pet:set-bounds', (event, bounds) => {
     const win = BrowserWindow.fromWebContents(event.sender);
@@ -213,6 +214,16 @@ function registerIpc({ ipcMain, petWindows, shell, openTarget, petRoute, areaSel
     focusDesktopApp(scheme).catch((error) => {
       console.warn('[dsh-pet-desktop-helper] focus host failed:', error && error.message);
     });
+  });
+
+  // 独立模式系统通知：只接受宠物窗口的请求；标题/正文/图标由渲染端从通知帧映射好，
+  // 主进程只做长度兜底并调用 Electron Notification。其它页面不得借这个频道弹通知。
+  ipcMain.on('pet:notify', (event, payload) => {
+    const fromPet = [...petWindows.state.windows.values()].some(
+      (win) => !win.isDestroyed() && win.webContents === event.sender,
+    );
+    if (!fromPet) return;
+    notify?.(payload);
   });
 
   /**

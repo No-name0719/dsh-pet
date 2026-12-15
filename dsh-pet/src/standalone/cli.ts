@@ -35,6 +35,7 @@ import { createBroadcastSay } from './watch/say.ts';
 import { createWatchPlan } from './watch/plan.ts';
 import { createScreenWatch } from './watch/service.ts';
 import { ROUTE_SEGMENT } from '../shared/constants.ts';
+import { createDshSessionWatch } from './dsh-sessions/service.ts';
 
 /** 启动独立模式：先起服务拿到端口，再 apply。 */
 async function run(logger: StandaloneLogger, options: { port: number }, dataRoot: string): Promise<void> {
@@ -69,6 +70,7 @@ async function run(logger: StandaloneLogger, options: { port: number }, dataRoot
     // 托盘退出与 POST /shutdown 走同一条收尾路径。
     shutdown: (reason) => forwardShutdown(reason),
   });
+  const sessionWatch = createDshSessionWatch({ emit: context.emit, home, logger });
   // 收尾函数要在服务之后定义（见 forwardShutdown 的说明）。
   let origin = '';
   // 看屏幕：CLI 没有屏幕可抓（没有 desktopCapturer），注入面照旧建起来——
@@ -119,6 +121,7 @@ async function run(logger: StandaloneLogger, options: { port: number }, dataRoot
     logger.info(`收尾（${reason}）…`);
     // 先停看屏幕的定时器与插件注册的 effect（停 Helper、清周期定时器），再关服务。
     watch.stop();
+    sessionWatch.stop();
     try {
       await context.dispose();
     } finally {
@@ -141,6 +144,8 @@ async function run(logger: StandaloneLogger, options: { port: number }, dataRoot
 
   // 这一句里注册路由表、状态仓与桌面 Helper（含 bridge 管道）。
   apply(context.ctx);
+  // 独立模式不装 DSH 插件时，工作状态从 DSH 本地会话日志旁路读取。
+  sessionWatch.start();
   // 路由与状态仓就位后再启动看屏幕：第一拍就要能选出宠物。
   watch.start();
 
@@ -184,7 +189,8 @@ async function run(logger: StandaloneLogger, options: { port: number }, dataRoot
       ? `  看屏幕      ${watch.getConfig().enable ? '已开启' : '已关闭'}（设置页可单独开关）`
       : '  看屏幕      当前模式不支持：抓屏只在桌面应用里可用',
     '  余额        ' + describeBalance(configuredBalance, ai.getSettings().service),
-    '  不可用      会话工作状态 / DSH 系统通知',
+    '  工作状态    从 DSH 会话日志旁路读取（不需要 DSH 插件）',
+    '  系统通知    由独立桌面 Helper 弹系统通知（完成/失败/审批/提问）',
     '  退出        Ctrl+C、POST /shutdown，或桌面托盘菜单的「退出」',
     '',
   ]) {

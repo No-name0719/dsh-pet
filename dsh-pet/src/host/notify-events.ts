@@ -2,7 +2,7 @@
  * 宿主半侧的系统通知帧生成（自包含，不 import src/shared——DSH 单文件加载约束）。
  *
  * 监听 DSH 宿主事件（`session/event` 的 turn/end、approval/asked、tool/call，以及 `agent/error`），
- * 生成与 shared/notify.ts 同契约的帧写进 S 的 sections.notify，浏览器轮询 /state 后弹 toast
+ * 生成与 shared/notify.ts 同契约的帧写进 S 的 sections.notify，浏览器页面或独立桌面端轮询 /state 后弹通知
  * （与其余叶子同族：单槽，后到覆盖先到）。不负责去重与展示。
  * 必须始终成立：推帧前先过两道门——会话门（子代理与深层委派不发）与活动门（还有活在跑时
  * 「对话完成」不发）；判据拿不到一律放行，宁可多弹一条，也不能让通知整体失效。

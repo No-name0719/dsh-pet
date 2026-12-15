@@ -23,7 +23,6 @@ import { createStandaloneContext, type RegisteredRoute } from '../standalone/con
 import { standaloneAttachmentsRoot } from '../standalone/attachments.ts';
 import { configPathsFor } from '../standalone/options.ts';
 import { createRequestSecurity } from '../standalone/request-security.ts';
-import { writeStandaloneRuntime } from '../standalone/runtime-state.ts';
 
 import { installDesktopAuth, type DesktopSession } from './desktop-auth.ts';
 import { startRouter } from './router.ts';
@@ -32,6 +31,7 @@ import { createBroadcastSay } from '../standalone/watch/say.ts';
 import { createWatchPlan } from '../standalone/watch/plan.ts';
 import { createScreenWatch } from '../standalone/watch/service.ts';
 import { createUpdater } from '../standalone/update/service.ts';
+import { createDshSessionWatch } from '../standalone/dsh-sessions/service.ts';
 import { ROUTE_SEGMENT } from '../shared/constants.ts';
 
 /**
@@ -160,6 +160,7 @@ async function boot(): Promise<void> {
     attachmentsRoot: standaloneAttachmentsRoot(dshHomeDir()),
     authenticatedUrl: security.authenticatedUrl,
   });
+  const sessionWatch = createDshSessionWatch({ emit: context.emit, home: dshHomeDir(), logger });
 
   // 看屏幕：抓屏只有应用进程有（desktopCapturer），生成走这只桌宠自己配置的模型
   const watch = createScreenWatch({
@@ -187,20 +188,6 @@ async function boot(): Promise<void> {
   log(`本机服务 ${origin}`);
   log(`数据目录 ${dataRoot}（${dataRoot === localDataRoot ? '程序目录' : 'DSH 目录'}）`);
 
-  // 把端口与令牌写进本机运行时状态：DSH 侧的插件读它，就能把工作状态转发到这只桌宠。
-  // 写失败只降级为「没有 DSH 联动」，不影响独立运行。
-  let releaseRuntime: (() => void) | undefined;
-  try {
-    releaseRuntime = writeStandaloneRuntime(dshHomeDir(), {
-      port,
-      token: security.token,
-      settingsUrl: security.authenticatedUrl(origin),
-      pluginRoot: packageRoot,
-    });
-  } catch (error) {
-    log(`写运行时状态失败（DSH 联动不可用）：${error instanceof Error ? error.message : String(error)}`);
-  }
-
   // 先把「我自己就是应用」告诉插件，再 apply：apply 内部据此短路 spawn 与下载
   process.env.DSH_PET_IN_PROCESS = '1';
   process.env.DSH_PET_APP_MODE = '1';
@@ -215,6 +202,8 @@ async function boot(): Promise<void> {
 
   apply(context.ctx);
   log(`apply() 完成：routes=${routes.length} 失败=${context.failures.length}`);
+  sessionWatch.start();
+  log('工作状态：从 DSH 会话日志旁路读取（不需要 DSH 插件）');
   // 路由与状态仓就位后再启动看屏幕：第一拍就要能选出宠物
   watch.start();
   log(`看屏幕：${watch.status().enabled ? '已开启' : '已关闭'}（设置页可单独开关）`);
@@ -249,8 +238,7 @@ async function boot(): Promise<void> {
   app.on('will-quit', () => {
     // 先停看屏幕的定时器：退出过程中不该再发起抓屏与模型请求
     watch.stop();
-    // 先撤掉运行时状态：DSH 侧下一次读不到就停止转发，不会把请求打到已退出的端口。
-    releaseRuntime?.();
+    sessionWatch.stop();
     // 退出前把最后一批日志刷出去（定时器最多 1s，这里显式补一次）
     void logger.flush();
     logger.dispose();

@@ -3,7 +3,7 @@
  * 依赖链（index.html 顺序加载）：shared-core.js → constants.js → sprite.js → events.js → 本文件。
  * 配置唯一来源是宿主 /config 的成品聚合（一步 fetch → S.flattenConfigPets 拍平），失败大声报错并每 5s
  * 重试，没有静默兜底。窗口 = 宠物包围盒 + 四周外扩余量，宠物移动由本页逐帧上报给主进程。
- * 不实现宠物行为与系统通知（见 sprite.js）。
+ * 不实现宠物行为与系统通知派发（见 sprite.js / events.js）。
  * @module dsh-pet/runtime/electron-helper/renderer
  */
 'use strict';
@@ -48,6 +48,9 @@ async function loadConfig() {
     confineToScreen: (merged && merged.main && merged.main.confineToScreen) === true,
     // 点击音效开关（全局一份，只读 main 条目；合并器已填内置默认 false = 静音）
     clickSoundEnabled: (merged && merged.main && merged.main.clickSoundEnabled) === true,
+    // 系统通知总开关与前台提醒开关（全局一份，只读 main 条目；缺省分别为开启 / 关闭）
+    notificationsEnabled: !(merged && merged.main && merged.main.notificationsEnabled === false),
+    notifyWhenFocused: (merged && merged.main && merged.main.notifyWhenFocused) === true,
     // 悬浮名字提示（全局一份，只读 main 条目；缺键按 true 处理 = 旧配置行为不变）
     nameTooltipEnabled: (merged && merged.main && merged.main.nameTooltipEnabled) !== false,
     // 字体（全局一份，合并器已填内置默认）：字体族在此注入全局变量，字号由每只宠物按自己的尺寸算

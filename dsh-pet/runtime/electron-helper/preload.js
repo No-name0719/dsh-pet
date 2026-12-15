@@ -58,6 +58,10 @@ contextBridge.exposeInMainWorld('petBridge', {
   focusDshHost(scheme) {
     ipcRenderer.send('pet:focus-host', { scheme });
   },
+  // 系统通知：渲染端已把通知帧映射成标题/正文/图标，主进程只负责弹 Electron Notification。
+  showNotification(payload) {
+    ipcRenderer.send('pet:notify', payload);
+  },
   // 截一帧桌面（宠物所在那块屏）：一次性读取，不建流、不留存。
   // 返回 { mediaType, data, width, height, bytes } 或 null（取不到画面）。
   captureScreen() {

@@ -119,6 +119,28 @@ describe('createStandaloneContext —— 与 Cordis 对齐的语义', () => {
     assert.equal(typeof onOf(context)(), 'function');
     assert.equal(typeof commandsOf(context).register(), 'function');
   });
+
+  test('本地事件总线按事件名分发，注销后不再收到，单个监听器抛错不拖垮其他监听器', () => {
+    const logger = silentLogger();
+    const context = createStandaloneContext({ port: 1, logger });
+    const seen: Array<[unknown, unknown]> = [];
+    const on = context.ctx.on as (event: string, listener: (session: unknown, event: unknown) => void) => () => void;
+    on('session/event', () => {
+      throw new Error('坏的监听器');
+    });
+    const off = on('session/event', (session, event) => {
+      seen.push([session, event]);
+    });
+    const session = { id: 's1' };
+    const event = { type: 'turn/start' };
+
+    context.emit('session/event', session, event);
+    assert.deepEqual(seen, [[session, event]]);
+    assert.match(logger.errors.join('\n'), /坏的监听器/, '监听器错误必须留日志');
+    off();
+    context.emit('session/event', session, event);
+    assert.equal(seen.length, 1, '注销后的监听器不得再被调用');
+  });
 });
 
 describe('服务替身的降级口径 —— 显式失败，不假装成功', () => {

@@ -32,7 +32,7 @@ export type SessionNotifyInput = {
 export function createSessionNotify(deps: SessionNotifyInput) {
   const { ctx, publishWorkStatus, state, workStatus } = deps;
   // 系统通知帧：host 监听 DSH 宿主事件生成通知帧（帧契约与 shared/notify.ts 一致），写进 S 的
-  // sections.notify，浏览器轮询 /state 后弹 toast。
+  // sections.notify，浏览器页面与独立桌面端轮询 /state 后弹通知。
   // 单槽（后到覆盖先到）：1 秒内连弹多条本身没有意义，所以不带 seq / 增量帧队列。
   const pushNotifyFrame = (frame: HostNotifyFrame): void => {
     state.writeSection('notify', frame);

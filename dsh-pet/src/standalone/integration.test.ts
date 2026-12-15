@@ -15,9 +15,10 @@
  */
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import * as zlib from 'node:zlib';
 
 import { packageRoot } from '../host/helper-process.ts';
 import { apply } from '../host/index.ts';
@@ -25,6 +26,7 @@ import { createStandaloneContext, type RegisteredRoute, type StandaloneLogger } 
 import { configPathsFor } from './options.ts';
 import { listenStandaloneServer, type StandaloneServer } from './server.ts';
 import { createRequestSecurity } from './request-security.ts';
+import { createDshSessionWatch } from './dsh-sessions/service.ts';
 
 /** 静默日志器（插件仍会往 console 打少量 warn，那是它自己的诊断，这里不拦） */
 const silent: StandaloneLogger = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
@@ -221,4 +223,115 @@ describe('独立服务自己的端点', () => {
     assert.deepEqual(await response.json(), { ok: true, stopping: true });
     assert.equal((await get('/dsh-pet-7340/state')).status, 200, '测试里没人真的停机：服务应继续可用');
   });
+});
+
+describe('不装 DSH 插件的工作状态旁路', () => {
+  const zstdCompress = (zlib as { zstdCompressSync?: (input: Buffer) => Buffer }).zstdCompressSync;
+  test(
+    '独立模式真实 apply 能消费会话日志事件并写入 /state 的 workStatus',
+    { skip: typeof zstdCompress !== 'function' },
+    async () => {
+      const dir = join(home, 'sessions', 'workspace', 'session-int');
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, 'session.v4.jsonl.zstd');
+      const at = Date.now();
+      const frame = (line: string): Buffer => zstdCompress!(Buffer.from(`${line}\n`, 'utf8'));
+      writeFileSync(
+        file,
+        Buffer.concat([
+          frame(JSON.stringify({ type: 'session', version: 4, id: 'session-int' })),
+          frame(JSON.stringify({ type: 'turn/start', seq: 1, time: at - 2000, data: {} })),
+          frame(JSON.stringify({ type: 'user/message', seq: 2, time: at - 1500, data: { source: { kind: 'user' } } })),
+          frame(
+            JSON.stringify({
+              type: 'tool/call',
+              seq: 3,
+              time: at,
+              data: { callId: 'c1', name: 'read', arguments: '{"file_path":"a.ts"}' },
+            }),
+          ),
+        ]),
+      );
+      const watch = createDshSessionWatch({
+        emit: context!.emit,
+        home,
+        logger: silent,
+        now: () => at,
+        pollIntervalMs: 0,
+        discoveryIntervalMs: 0,
+      });
+      try {
+        watch.baselineNow();
+        const response = await get('/dsh-pet-7340/state');
+        const body = response.json() as {
+          sections: {
+            workStatus: { data: { state?: string | null; sessionId?: string | null; task?: string | null } };
+          };
+        };
+        assert.equal(body.sections.workStatus.data.state, 'working');
+        assert.equal(body.sections.workStatus.data.sessionId, 'session-int');
+        assert.ok((body.sections.workStatus.data.task ?? '').length > 0);
+      } finally {
+        watch.stop();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  test(
+    '会话日志事件也会经现有通知监听写入 /state 的 sections.notify',
+    { skip: typeof zstdCompress !== 'function' },
+    async () => {
+      const dir = join(home, 'sessions', 'workspace', 'session-notify');
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, 'session.v4.jsonl.zstd');
+      const at = Date.now();
+      const frame = (line: string): Buffer => zstdCompress!(Buffer.from(`${line}\n`, 'utf8'));
+      writeFileSync(
+        file,
+        Buffer.concat([
+          frame(JSON.stringify({ type: 'session', version: 4, id: 'session-notify' })),
+          frame(JSON.stringify({ type: 'turn/start', seq: 1, time: at - 1000, data: {} })),
+          frame(JSON.stringify({ type: 'user/message', seq: 2, time: at - 500, data: { source: { kind: 'user' } } })),
+          frame(
+            JSON.stringify({
+              type: 'tool/call',
+              seq: 3,
+              time: at,
+              data: {
+                callId: 'q1',
+                name: 'ask_user_question',
+                arguments: JSON.stringify({ questions: [{ question: '要继续吗' }] }),
+              },
+            }),
+          ),
+        ]),
+      );
+      const watch = createDshSessionWatch({
+        emit: context!.emit,
+        home,
+        logger: silent,
+        now: () => at,
+        pollIntervalMs: 0,
+        discoveryIntervalMs: 0,
+      });
+      try {
+        watch.baselineNow();
+        const response = await get('/dsh-pet-7340/state');
+        const body = response.json() as {
+          sections: {
+            notify: {
+              data: { type?: string; questions?: Array<{ question?: string }>; sessionId?: string } | null;
+            };
+          };
+        };
+        assert.equal(body.sections.notify.data?.type, 'question/requested');
+        assert.equal(body.sections.notify.data?.sessionId, 'session-notify');
+        assert.equal(body.sections.notify.data?.questions?.[0]?.question, '要继续吗');
+      } finally {
+        watch.stop();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });

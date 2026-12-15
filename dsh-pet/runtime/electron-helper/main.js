@@ -26,6 +26,7 @@ const {
   app,
   BrowserWindow,
   ipcMain,
+  Notification,
   screen,
   shell,
   protocol,
@@ -68,6 +69,7 @@ const { createTray } = require('./main/tray.js');
 const { createWindows } = require('./main/windows.js');
 const { createAreaSelect } = require('./main/area-select.js');
 const { registerIpc } = require('./main/ipc.js');
+const { createNotifier } = require('./main/notify.js');
 const { createDisplaySync } = require('./main/displays.js');
 const { dshHomeDir, resolveUserDataDir } = require('./main/user-data.js');
 
@@ -350,7 +352,8 @@ app.whenReady().then(() => {
   powerMonitor.on('resume', reassertTaskbar);
   powerMonitor.on('unlock-screen', reassertTaskbar);
 
-  registerIpc({ ipcMain, petWindows, shell, openTarget: OPEN_TARGET, petRoute: PET_ROUTE, areaSelect });
+  const notify = createNotifier({ Notification, nativeImage });
+  registerIpc({ ipcMain, petWindows, shell, openTarget: OPEN_TARGET, petRoute: PET_ROUTE, areaSelect, notify });
   createDisplaySync({ screen, petWindows, dpi });
 
   // 冒烟自检（默认关闭）：DSH_PET_SMOKE=1 时延时截图到 DSH_PET_SMOKE_OUT 后退出，

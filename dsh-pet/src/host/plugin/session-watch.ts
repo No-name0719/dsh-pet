@@ -309,10 +309,10 @@ export function registerSessionWatch(deps: SessionWatchInput): void {
     };
   }, 'dsh-pet: work-status session events');
 
-  // 系统通知：监听 DSH 宿主事件生成通知帧入队，浏览器轮询 /state 读到后弹 toast（帧契约与
+  // 系统通知：监听 DSH 宿主事件生成通知帧，浏览器页面与独立桌面端轮询 /state 后各自弹通知（帧契约与
   // shared/notify.ts 一致）。事件源：turn/end、approval/asked、tool/call（ask_user_question）、
   // agent/error。两道门：会话门（子代理/委派不发）+ 活动门（只拦「对话完成」，延迟确认没活了再弹）。
-  // 纯监听不调用模型；通知是网页端能力，桌面模式不消费。
+  // 纯监听不调用模型；桌面端是否消费由渲染端按自身形态决定。
   ctx.effect(() => {
     const sessionDispose = ctx.on(
       'session/event',
