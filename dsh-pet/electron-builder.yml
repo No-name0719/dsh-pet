@@ -33,6 +33,8 @@ files:
   - assets/config.jsonc
   - assets/logo.png
   - package.json
+  # 更新检查用来显示当前构建标签（如 v0.4.14-2026-12-15）；scripts/dist.mjs 每次打包前按 DSH_PET_RELEASE_TAG 生成
+  - build-release.json
   - '!node_modules/**'
 
 asar: true

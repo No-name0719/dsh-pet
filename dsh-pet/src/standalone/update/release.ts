@@ -109,6 +109,34 @@ export function compareReleaseTags(candidate: string, installed: string): number
   return left.serial - right.serial;
 }
 
+/** 判断远端 Release 是否更新的输入：完整标签优先，缺失时退回包版本号。 */
+export interface InstalledRelease {
+  /** 当前运行的完整 Release 标签；未知时为空串。 */
+  readonly tag: string;
+  /** package.json 里的基础版本号（如 `0.4.14`）。 */
+  readonly version: string;
+}
+
+/**
+ * 判断远端 Release 是否比当前安装的更新。
+ *
+ * 有完整标签时按标签精确比较（含日期与序号）；没有完整标签时只能比较基础版本，
+ * 同基础版本的不同日期构建无法区分，按已是最新处理。
+ *
+ * @param latestTag - 远端候选 Release 的标签。
+ * @param installed - 当前安装的标签与包版本。
+ * @returns 远端是否更新。
+ */
+export function isReleaseNewer(latestTag: string, installed: InstalledRelease): boolean {
+  if (installed.tag) return compareReleaseTags(latestTag, installed.tag) > 0;
+  const remote = parseTag(latestTag);
+  const local = parseTag(`v${installed.version}`);
+  if (!remote || !local) return compareReleaseTags(latestTag, '') > 0;
+  if (remote.major !== local.major) return remote.major > local.major;
+  if (remote.minor !== local.minor) return remote.minor > local.minor;
+  return remote.patch > local.patch;
+}
+
 /** 判断资产能否当 Windows 安装包用。 */
 function isInstaller(name: string): boolean {
   return INSTALLER_PATTERN.test(name);

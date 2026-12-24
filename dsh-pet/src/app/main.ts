@@ -31,6 +31,7 @@ import { createBroadcastSay } from '../standalone/watch/say.ts';
 import { createWatchPlan } from '../standalone/watch/plan.ts';
 import { createScreenWatch } from '../standalone/watch/service.ts';
 import { createUpdater } from '../standalone/update/service.ts';
+import { readBuildReleaseTag } from '../standalone/update/config.ts';
 import { createDshSessionWatch } from '../standalone/dsh-sessions/service.ts';
 import { ROUTE_SEGMENT } from '../shared/constants.ts';
 
@@ -175,6 +176,7 @@ async function boot(): Promise<void> {
   const updater = createUpdater({
     home: dshHomeDir(),
     currentVersion: packageVersion(packageRoot),
+    currentTag: readBuildReleaseTag(packageRoot),
     platform: process.platform,
     packaged: app.isPackaged,
     execPath: process.execPath,

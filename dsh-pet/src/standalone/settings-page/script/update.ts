@@ -55,8 +55,8 @@ function paintUpdate() {
   const status = updateState.status;
   const line = byId('update-current');
   if (!status || !line) return;
-  const installed = status.installedTag ? '已安装 ' + status.installedTag : '还没有安装记录';
-  line.textContent = '当前版本 ' + status.currentVersion + '（' + installed + '）';
+  const tag = status.installedTag ? '（' + status.installedTag + '）' : '';
+  line.textContent = '当前版本 ' + status.currentVersion + tag;
   const button = byId('update-check');
   button.disabled = updateState.busy || status.supported !== true;
   const install = byId('update-install');

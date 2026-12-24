@@ -14,7 +14,7 @@ import { Readable } from 'node:stream';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import { tmpdir } from 'node:os';
 import { readUpdateConfig, updateConfigFile } from './config.ts';
-import { compareReleaseTags, latestInstallable, releasesFromJson, RELEASES_API, type ReleaseInfo } from './release.ts';
+import { isReleaseNewer, latestInstallable, releasesFromJson, RELEASES_API, type ReleaseInfo } from './release.ts';
 
 /** 允许下载安装包的主机名：GitHub 的 Release 资产只会从这两处跳转。 */
 const DOWNLOAD_HOSTS = new Set(['github.com', 'objects.githubusercontent.com']);
@@ -33,7 +33,7 @@ export interface UpdateStatus {
   readonly reason: string;
   /** 当前包版本（package.json 的 version）。 */
   readonly currentVersion: string;
-  /** 上次成功安装的标签；空串表示没有记录。 */
+  /** 当前运行构建的 Release 标签；旧包没有注入标签时取上次成功安装记录，空串表示未知。 */
   readonly installedTag: string;
   /** 运行平台。 */
   readonly platform: string;
@@ -49,7 +49,7 @@ export interface UpdateCheck extends UpdateStatus {
     readonly notes: string;
     readonly size: number;
   };
-  /** 是否比本地记录更新。 */
+  /** 是否比当前安装的版本更新。 */
   readonly canUpdate: boolean;
   /** 失败原因；成功时说空串。 */
   readonly error: string;
@@ -81,6 +81,8 @@ export interface UpdaterDeps {
   readonly home: string;
   /** 当前包版本。 */
   readonly currentVersion: string;
+  /** 打包时注入的当前构建 Release 标签；开发构建为空串。 */
+  readonly currentTag: string;
   /** 运行平台。 */
   readonly platform: NodeJS.Platform;
   /** 是否为打包后的安装版。 */
@@ -194,16 +196,21 @@ export function createUpdater(deps: UpdaterDeps): UpdateService {
   const fetchJson = deps.fetchJson ?? defaultFetchJson;
   const download = deps.download ?? defaultDownload;
   const runScript = deps.runScript ?? defaultRunScript;
+  /** 打包注入的构建标签；旧包没有这个字段，检查时再退回 update.json 的已装记录。 */
+  const currentTag = deps.currentTag.trim();
   /** 安装进行中：重复点击直接拒绝，避免两个安装器同时跑。 */
   let installing = false;
 
-  const status = (): UpdateStatus => ({
-    supported,
-    reason,
-    currentVersion: deps.currentVersion,
-    installedTag: readUpdateConfig(deps.home).installedTag,
-    platform: deps.platform,
-  });
+  const status = (): UpdateStatus => {
+    const installedTag = currentTag || readUpdateConfig(deps.home).installedTag;
+    return {
+      supported,
+      reason,
+      currentVersion: deps.currentVersion,
+      installedTag,
+      platform: deps.platform,
+    };
+  };
 
   const check = async (): Promise<UpdateCheck> => {
     const base = status();
@@ -231,7 +238,7 @@ export function createUpdater(deps: UpdaterDeps): UpdateService {
         notes: latest.notes,
         size: latest.installer.size,
       },
-      canUpdate: compareReleaseTags(latest.tag, base.installedTag) > 0,
+      canUpdate: isReleaseNewer(latest.tag, { tag: base.installedTag, version: base.currentVersion }),
       error: '',
     };
   };

@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { compareReleaseTags, latestInstallable, parseTag, releasesFromJson } from './release.ts';
+import { compareReleaseTags, isReleaseNewer, latestInstallable, parseTag, releasesFromJson } from './release.ts';
 import { installScript } from './service.ts';
 
 /** 造一条最简 Release，只填测试关心的字段。 */
@@ -41,8 +41,20 @@ test('标签比较：版本号优先，其次日期，最后同一天序号', ()
   assert.ok(compareReleaseTags('v0.4.13-2026-12-08', 'v0.4.13-2026-12-07') > 0);
   assert.ok(compareReleaseTags('v0.4.13-2026-12-07.1', 'v0.4.13-2026-12-07') > 0);
   assert.equal(compareReleaseTags('v0.4.13-2026-12-07', 'v0.4.13-2026-12-07'), 0);
-  // 没有安装记录时一律视为可更新
+  // 空标签在原始比较里仍返回正数；无标签时是否算更新由 isReleaseNewer 结合包版本决定
   assert.ok(compareReleaseTags('v0.4.13', '') > 0);
+});
+
+test('更新判定：有构建标签时按完整标签比较日期', () => {
+  assert.equal(isReleaseNewer('v0.4.14-2026-12-15', { tag: 'v0.4.14-2026-12-15', version: '0.4.14' }), false);
+  assert.equal(isReleaseNewer('v0.4.14-2026-12-20', { tag: 'v0.4.14-2026-12-15', version: '0.4.14' }), true);
+  assert.equal(isReleaseNewer('v0.4.14-2026-12-15', { tag: 'v0.4.14-2026-12-20', version: '0.4.14' }), false);
+});
+
+test('更新判定：无构建标签与安装记录时只比基础版本，同基础版本算最新', () => {
+  assert.equal(isReleaseNewer('v0.4.14-2026-12-15', { tag: '', version: '0.4.14' }), false);
+  assert.equal(isReleaseNewer('v0.4.15-2026-12-16', { tag: '', version: '0.4.14' }), true);
+  assert.equal(isReleaseNewer('v0.4.13-2026-12-07', { tag: '', version: '0.4.14' }), false);
 });
 
 test('Release 解析：跳过草稿与坏形状，按发布时间倒序', () => {

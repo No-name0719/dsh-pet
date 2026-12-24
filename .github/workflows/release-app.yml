@@ -47,6 +47,8 @@ concurrency:
 env:
   # 标签页推送时 ref_name 就是 tag 名；手动触发时用输入值
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  # 打包脚本据此生成包内 build-release.json：更新检查用它认出当前构建的完整标签
+  DSH_PET_RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
 
 jobs:
   # 先保证 Release 存在：构建 job 只负责挂资产，创建集中在这一个 job，

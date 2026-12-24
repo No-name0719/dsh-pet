@@ -1,8 +1,9 @@
 /**
- * 「更新版本」的落盘：只记一个「已安装的标签」，用来判断远端有没有更新的构建。
+ * 「更新版本」的文件读取：用户数据里的已安装标签，以及打包注入的构建标签。
  *
- * 与看屏幕配置同目录（`<DSH_HOME>/dsh-pet/`），文件坏了回落到空记录，不让更新检查因此失败。
- * 必须始终成立：只写这一个字段，读出来必须是合法字符串。
+ * 用户记录与看屏幕配置同目录（`<DSH_HOME>/dsh-pet/`），文件坏了回落到空记录；
+ * 构建标签来自包根的 `build-release.json`，缺文件或形状不对时为空串。
+ * 必须始终成立：用户记录只写这一个字段，读出来必须是合法字符串。
  * @module dsh-pet/src/standalone/update/config
  */
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -21,6 +22,9 @@ export const DEFAULT_UPDATE_CONFIG: Readonly<UpdateConfig> = Object.freeze({ ins
 
 /** 运行期数据目录里的文件名。 */
 const UPDATE_FILE = 'update.json';
+
+/** 打包脚本写进包根的构建元数据文件；与 scripts/dist.mjs 的生成名一致。 */
+const BUILD_RELEASE_FILE = 'build-release.json';
 
 /** 落盘形态：允许缺字段，但不认识的多余字段一律当坏文件。 */
 const storedSchema = z.object({ installedTag: z.string().max(120).default('') }).strict();
@@ -45,6 +49,21 @@ export function readUpdateConfig(home: string): UpdateConfig {
     return storedSchema.parse(JSON.parse(readFileSync(file, 'utf8')));
   } catch {
     return DEFAULT_UPDATE_CONFIG;
+  }
+}
+
+/**
+ * 读打包时注入的 Release 标签。
+ *
+ * @param root - 包根目录（打包后为 app.asar 根）。
+ * @returns 形如 `v0.4.14-2026-12-15` 的标签；开发构建或读不到时为空串。
+ */
+export function readBuildReleaseTag(root: string): string {
+  try {
+    const parsed = JSON.parse(readFileSync(join(root, BUILD_RELEASE_FILE), 'utf8')) as { releaseTag?: unknown };
+    return typeof parsed.releaseTag === 'string' ? parsed.releaseTag.trim() : '';
+  } catch {
+    return '';
   }
 }
 

@@ -11,13 +11,16 @@
  * @module dsh-pet/scripts/dist
  */
 import { execFileSync, spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..');
+
+/** 包根下的构建元数据文件；更新检查从应用包内读它来识别当前构建的 Release 标签。 */
+const BUILD_RELEASE_FILE = 'build-release.json';
 
 /** Electron 可执行文件相对解压目录的路径（按平台）。 */
 const ELECTRON_REL =
@@ -148,6 +151,10 @@ if (target) args.push(target);
 args.push('--publish', 'never');
 if (electronDist) args.push(`--config.electronDist=${electronDist}`);
 if (macIcon) args.push(`--config.mac.icon=${macIcon}`);
+// 每次打包都重写：没传标签时写空串，避免上一次带标签的构建残留在新包里。
+const releaseTag = (process.env.DSH_PET_RELEASE_TAG ?? '').trim();
+writeFileSync(join(root, BUILD_RELEASE_FILE), `${JSON.stringify({ releaseTag }, null, 2)}\n`, 'utf8');
+console.log(`[dist] release tag:  ${releaseTag || '(未注入)'}`);
 const child = spawn(process.execPath, args, {
   cwd: root,
   env,
