@@ -1,5 +1,5 @@
 /**
- * 「更新版本」纯逻辑的单元测试：标签解析与比较、Release 解析与安装包挑选、安装脚本转义。
+ * 「更新版本」纯逻辑的单元测试：标签解析与比较、Atom 源解析与安装包推导、安装脚本转义。
  *
  * 不联网、不落盘；只钉住数据层面的判断，网络与安装副作用留给服务层自己。
  * @module dsh-pet/src/standalone/update/release.test
@@ -7,21 +7,25 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { compareReleaseTags, isReleaseNewer, latestInstallable, parseTag, releasesFromJson } from './release.ts';
+import { compareReleaseTags, isReleaseNewer, parseTag, releasesFromAtom } from './release.ts';
 import { installScript } from './service.ts';
 
-/** 造一条最简 Release，只填测试关心的字段。 */
-function release(tag: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
-  return {
-    tag_name: tag,
-    name: tag,
-    body: '说明',
-    published_at: '2026-12-07T08:00:00Z',
-    prerelease: true,
-    draft: false,
-    assets: [{ name: `dsh-pet-${tag}-setup.exe`, size: 100, browser_download_url: `https://github.com/x/${tag}` }],
-    ...extra,
-  };
+/** 转义成可以放进 XML 文本的形态（feed 里的标题与正文都是转义后的 HTML）。 */
+function xml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/** 造一条 Atom 条目。 */
+function entry(tag: string, extra: { title?: string; updated?: string; content?: string } = {}): string {
+  return [
+    '<entry>',
+    `<id>tag:github.com,2008:Repository/1482935292/${tag}</id>`,
+    `<updated>${extra.updated ?? '2026-12-07T08:00:00Z'}</updated>`,
+    `<link rel="alternate" type="text/html" href="https://github.com/No-name0719/dsh-pet/releases/tag/${encodeURIComponent(tag)}"/>`,
+    `<title>${xml(extra.title ?? tag)}</title>`,
+    `<content type="html">${xml(extra.content ?? '<p>说明</p>')}</content>`,
+    '</entry>',
+  ].join('');
 }
 
 test('标签解析：正式版与日期构建都认', () => {
@@ -57,32 +61,34 @@ test('更新判定：无构建标签与安装记录时只比基础版本，同�
   assert.equal(isReleaseNewer('v0.4.13-2026-12-07', { tag: '', version: '0.4.14' }), false);
 });
 
-test('Release 解析：跳过草稿与坏形状，按发布时间倒序', () => {
-  const parsed = releasesFromJson([
-    release('v0.4.13-2026-12-06', { published_at: '2026-12-06T08:00:00Z' }),
-    release('v0.4.13-2026-12-07'),
-    { tag_name: '', assets: [] },
-    release('v0.4.14-2026-12-08', { draft: true, published_at: '2026-12-05T08:00:00Z' }),
-    null,
-  ]);
+test('Atom 解析：跳过素材标签与坏条目，按发布时间倒序并推导安装包地址', () => {
+  const parsed = releasesFromAtom(
+    [
+      entry('v0.4.13-2026-12-06', { updated: '2026-12-06T08:00:00Z' }),
+      entry('v0.4.13-2026-12-07', {
+        updated: '2026-12-07T08:00:00Z',
+        content: '<ul><li>修复 A &amp; B</li><li>新增 C</li></ul>',
+      }),
+      entry('assets-videos', { updated: '2026-12-08T08:00:00Z' }),
+      '<entry><title>坏条目</title></entry>',
+    ].join(''),
+  );
   assert.deepEqual(
     parsed.map((item) => item.tag),
-    ['v0.4.13-2026-12-07', 'v0.4.13-2026-12-06', 'v0.4.14-2026-12-08'],
+    ['v0.4.13-2026-12-07', 'v0.4.13-2026-12-06'],
   );
-  assert.equal(releasesFromJson('nope').length, 0);
-});
-
-test('安装包挑选：没有 setup.exe 的发布不能一键更新', () => {
-  const releases = releasesFromJson([
-    release('v0.4.13-2026-12-07', {
-      assets: [{ name: 'dsh-pet-win-x64.zip', size: 1, browser_download_url: 'https://github.com/x/z' }],
-    }),
-    release('v0.4.12-2026-12-01'),
-  ]);
-  // 最新一条没有安装包 → 回落到有安装包的次新一条
-  const picked = latestInstallable(releases);
-  assert.equal(picked?.tag, 'v0.4.12-2026-12-01');
-  assert.equal(picked?.installer?.name, 'dsh-pet-v0.4.12-2026-12-01-setup.exe');
+  const latest = parsed[0];
+  assert.ok(latest);
+  assert.equal(latest.title, 'v0.4.13-2026-12-07');
+  assert.equal(latest.publishedAt, '2026-12-07T08:00:00Z');
+  assert.equal(latest.notes, '修复 A & B\n新增 C');
+  assert.equal(latest.installer.name, 'dsh-pet-0.4.13-setup.exe');
+  assert.equal(
+    latest.installer.url,
+    'https://github.com/No-name0719/dsh-pet/releases/download/v0.4.13-2026-12-07/dsh-pet-0.4.13-setup.exe',
+  );
+  assert.equal(latest.installer.size, 0);
+  assert.equal(releasesFromAtom('not xml').length, 0);
 });
 
 test('安装脚本：路径里的单引号被转义，成功才写已装标签', () => {

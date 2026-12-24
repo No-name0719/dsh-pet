@@ -14,7 +14,7 @@ import { Readable } from 'node:stream';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import { tmpdir } from 'node:os';
 import { readUpdateConfig, updateConfigFile } from './config.ts';
-import { isReleaseNewer, latestInstallable, releasesFromJson, RELEASES_API, type ReleaseInfo } from './release.ts';
+import { isReleaseNewer, releasesFromAtom, RELEASES_FEED_URL, type ReleaseInfo } from './release.ts';
 
 /** 允许下载安装包的主机名：GitHub 的 Release 资产只会从这两处跳转。 */
 const DOWNLOAD_HOSTS = new Set(['github.com', 'objects.githubusercontent.com']);
@@ -48,6 +48,8 @@ export interface UpdateCheck extends UpdateStatus {
     readonly publishedAt: string;
     readonly notes: string;
     readonly size: number;
+    /** 安装包下载地址；apply() 直接复用，不再重新查一遍。 */
+    readonly installerUrl: string;
   };
   /** 是否比当前安装的版本更新。 */
   readonly canUpdate: boolean;
@@ -93,8 +95,8 @@ export interface UpdaterDeps {
   quit(): void;
   /** 写日志。 */
   log(message: string): void;
-  /** 取 JSON；测试可注入。 */
-  fetchJson?(url: string): Promise<unknown>;
+  /** 取更新源文本（releases.atom）；测试可注入。 */
+  fetchText?(url: string): Promise<string>;
   /** 下载到文件；测试可注入。 */
   download?(url: string, file: string): Promise<void>;
   /** 拉起安装脚本；测试可注入。 */
@@ -141,14 +143,14 @@ export function installScript(input: {
   ].join('\n');
 }
 
-/** 默认的 JSON 取法：带超时与 User-Agent（GitHub API 要求 UA）。 */
-async function defaultFetchJson(url: string): Promise<unknown> {
+/** 默认的更新源取法：带超时与 User-Agent，只取 Atom 文本。 */
+async function defaultFetchText(url: string): Promise<string> {
   const response = await fetch(url, {
-    headers: { accept: 'application/vnd.github+json', 'user-agent': 'dsh-pet-updater' },
+    headers: { 'user-agent': 'dsh-pet-updater' },
     signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
   });
   if (!response.ok) throw new Error(`GitHub 返回 ${response.status}`);
-  return (await response.json()) as unknown;
+  return await response.text();
 }
 
 /** 默认的下载：流式写文件，拒绝非 GitHub 主机。 */
@@ -193,7 +195,7 @@ function defaultRunScript(scriptPath: string): void {
 export function createUpdater(deps: UpdaterDeps): UpdateService {
   const reason = supportReason(deps.platform, deps.packaged);
   const supported = reason === '';
-  const fetchJson = deps.fetchJson ?? defaultFetchJson;
+  const fetchText = deps.fetchText ?? defaultFetchText;
   const download = deps.download ?? defaultDownload;
   const runScript = deps.runScript ?? defaultRunScript;
   /** 打包注入的构建标签；旧包没有这个字段，检查时再退回 update.json 的已装记录。 */
@@ -217,16 +219,16 @@ export function createUpdater(deps: UpdaterDeps): UpdateService {
     if (!supported) return { ...base, canUpdate: false, error: reason };
     let releases: ReleaseInfo[];
     try {
-      releases = releasesFromJson(await fetchJson(RELEASES_API));
+      releases = releasesFromAtom(await fetchText(RELEASES_FEED_URL));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       deps.log(`检查更新失败：${message}`);
       return { ...base, canUpdate: false, error: `检查更新失败：${message}` };
     }
-    const latest = latestInstallable(releases);
-    // 没有带安装包的发布（包括一条 Release 都没有）按「已是最新」处理：这不是错误，
+    const latest = releases[0];
+    // 一条版本号合格的发布都没有时按「已是最新」处理：这不是错误，
     // 页面只需要显示一句「已经是最新版本」，不该把用户吓成「更新失败」。
-    if (!latest?.installer) {
+    if (!latest) {
       return { ...base, canUpdate: false, error: '' };
     }
     return {
@@ -237,6 +239,7 @@ export function createUpdater(deps: UpdaterDeps): UpdateService {
         publishedAt: latest.publishedAt,
         notes: latest.notes,
         size: latest.installer.size,
+        installerUrl: latest.installer.url,
       },
       canUpdate: isReleaseNewer(latest.tag, { tag: base.installedTag, version: base.currentVersion }),
       error: '',
@@ -253,13 +256,11 @@ export function createUpdater(deps: UpdaterDeps): UpdateService {
     const tag = result.latest.tag;
     installing = true;
     try {
-      // 再查一次拿资产地址：check() 只回展示字段，下载要完整 URL。
-      const releases = releasesFromJson(await fetchJson(RELEASES_API));
-      const target = latestInstallable(releases);
-      if (!target?.installer) throw new Error('fork 上没有可用的安装包。');
-      const file = join(tmpdir(), `dsh-pet-${Date.now()}-${basename(target.installer.name)}`);
-      deps.log(`开始下载 ${target.tag} 的安装包（${target.installer.size} 字节）`);
-      await download(target.installer.url, file);
+      const name = basename(new URL(result.latest.installerUrl).pathname);
+      const file = join(tmpdir(), `dsh-pet-${Date.now()}-${name}`);
+      const size = result.latest.size > 0 ? `（${result.latest.size} 字节）` : '';
+      deps.log(`开始下载 ${tag} 的安装包${size}`);
+      await download(result.latest.installerUrl, file);
       const scriptPath = join(tmpdir(), `dsh-pet-update-${Date.now()}.ps1`);
       writeFileSync(
         scriptPath,

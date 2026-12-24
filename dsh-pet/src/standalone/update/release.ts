@@ -1,7 +1,9 @@
 /**
- * 「更新版本」的纯逻辑：fork 的仓库坐标、Release JSON 解析、安装包挑选与标签比较。
+ * 「更新版本」的纯逻辑：fork 的仓库坐标、Release Atom 源解析、安装包地址推导与标签比较。
  *
  * 只处理数据，不发请求、不碰磁盘；服务层（./service）负责网络与安装。
+ * 更新源用 github.com 的 releases.atom 而不是 api.github.com：未登录的 REST 接口按出口 IP
+ * 限 60 次/小时，共享代理出口会经常 403；Atom 源不占这份配额，也保留带日期的预发布构建。
  * 必须始终成立：只认本仓库（UPDATE_REPO_OWNER/NAME）发布的 Release，未知形状一律忽略而不是抛错。
  * @module dsh-pet/src/standalone/update/release
  */
@@ -12,14 +14,17 @@ export const UPDATE_REPO_OWNER = 'No-name0719';
 /** 自动更新只认这个仓库名。 */
 export const UPDATE_REPO_NAME = 'dsh-pet';
 
-/** Release 列表接口：一次取最近的若干条，按发布时间倒序。 */
-export const RELEASES_API = `https://api.github.com/repos/${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}/releases?per_page=20`;
+/** Release 的 Atom 源：github.com 网页端点，不消耗 REST API 配额。 */
+export const RELEASES_FEED_URL = `https://github.com/${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}/releases.atom`;
+
+/** 安装包的下载根地址；具体包的地址由标签与基础版本拼出。 */
+const RELEASES_DOWNLOAD_URL = `https://github.com/${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}/releases/download`;
 
 /** Release 里的一个资产。 */
 export interface ReleaseAsset {
   /** 资产文件名，例如 `dsh-pet-0.4.13-setup.exe`。 */
   readonly name: string;
-  /** 字节数；解析不到时为 0。 */
+  /** 字节数；Atom 源不提供，固定为 0。 */
   readonly size: number;
   /** 浏览器可直接下载的地址。 */
   readonly url: string;
@@ -27,20 +32,16 @@ export interface ReleaseAsset {
 
 /** 一条可用的 Release。 */
 export interface ReleaseInfo {
-  /** 标签名，例如 `v0.4.13-2026-12-07`。 */
+  /** 标签名，例如 `v0.4.14-2026-12-15`。 */
   readonly tag: string;
   /** 标题（发布时填的名字）；空时回落到标签。 */
   readonly title: string;
   /** 发布时间（ISO 字符串）；解析不到时为空串。 */
   readonly publishedAt: string;
-  /** 更新说明正文；可能为空。 */
+  /** 更新说明正文（纯文本）；可能为空。 */
   readonly notes: string;
-  /** 是否为预发布（日期后缀的构建都会标成预发布）。 */
-  readonly prerelease: boolean;
-  /** 是否为草稿。 */
-  readonly draft: boolean;
-  /** Windows 安装包；没有就表示这条 Release 不能一键更新。 */
-  readonly installer?: ReleaseAsset;
+  /** Windows 安装包；按发版命名规则推导。 */
+  readonly installer: ReleaseAsset;
 }
 
 /** 标签的结构化形态：`v<主>.<次>.<修订>[-<年-月-日>[.<序号>]]`。 */
@@ -59,9 +60,6 @@ export interface ParsedTag {
 
 /** 标签解析：不合约时返回 null，调用方按「无法比较」处理。 */
 const TAG_PATTERN = /^v?(\d+)\.(\d+)\.(\d+)(?:-(\d{4}-\d{2}-\d{2})(?:\.(\d+))?)?$/;
-
-/** Windows 安装包的文件名特征：electron-builder 的 nsis 产物统一以 `-setup.exe` 结尾。 */
-const INSTALLER_PATTERN = /^dsh-pet-.*-setup\.exe$/i;
 
 /**
  * 解析标签。
@@ -137,64 +135,90 @@ export function isReleaseNewer(latestTag: string, installed: InstalledRelease): 
   return remote.patch > local.patch;
 }
 
-/** 判断资产能否当 Windows 安装包用。 */
-function isInstaller(name: string): boolean {
-  return INSTALLER_PATTERN.test(name);
+/** 按发版命名规则推导安装包文件名；流水线保证其与标签的基础版本一致。 */
+function installerName(parsed: ParsedTag): string {
+  return `dsh-pet-${parsed.major}.${parsed.minor}.${parsed.patch}-setup.exe`;
 }
 
-/** 把一个未知的资产对象收成 ReleaseAsset；缺字段的丢弃。 */
-function toAsset(value: unknown): ReleaseAsset | null {
-  if (value === null || typeof value !== 'object') return null;
-  const record = value as Record<string, unknown>;
-  const name = typeof record.name === 'string' ? record.name : '';
-  const url = typeof record.browser_download_url === 'string' ? record.browser_download_url : '';
-  if (!name || !url) return null;
-  return { name, size: typeof record.size === 'number' ? record.size : 0, url };
+/** 解开 XML/HTML 实体；`&amp;` 放最后，避免二次解码。 */
+function decodeEntities(text: string): string {
+  const codePoint = (value: number): string =>
+    Number.isInteger(value) && value >= 0 && value <= 0x10ffff ? String.fromCodePoint(value) : '';
+  return text
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => codePoint(Number.parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec: string) => codePoint(Number.parseInt(dec, 10)))
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+/** 取条目里某个元素的内文；缺失时返回空串，CDATA 包裹时去掉外壳。 */
+function elementText(entry: string, name: string): string {
+  const match = new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, 'i').exec(entry);
+  const raw = (match?.[1] ?? '').trim();
+  const cdata = /^<!\[CDATA\[([\s\S]*?)\]\]>$/.exec(raw);
+  return cdata ? (cdata[1] ?? '') : raw;
+}
+
+/** 从条目的 release 标签链接取标签；解不出时为 null。 */
+function entryTag(entry: string): string | null {
+  const link = /<link\b[^>]*\bhref="([^"]*\/releases\/tag\/[^"]+)"/i.exec(entry);
+  if (!link) return null;
+  const href = decodeEntities(link[1] ?? '');
+  const marker = '/releases/tag/';
+  const at = href.lastIndexOf(marker);
+  if (at < 0) return null;
+  try {
+    return decodeURIComponent(href.slice(at + marker.length)).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/** 把 GitHub 的 HTML 更新说明收成纯文本：保留块级换行，去掉其余标签与多余空行。 */
+function htmlToText(html: string): string {
+  const text = decodeEntities(html)
+    .replace(/<\s*br\s*\/?>/gi, '\n')
+    .replace(/<\/\s*(?:p|li|div|h[1-6])\s*>/gi, '\n')
+    .replace(/<[^>]*>/g, '');
+  // 正文在 Atom 里先被 XML 转义一层，HTML 自己还可能带实体，去标签后再解一层。
+  return decodeEntities(text)
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 /**
- * 把 GitHub 的 Release 列表 JSON 收成可用的条目。
+ * 把 GitHub 的 releases.atom 收成可用的条目。
  *
- * 只保留有标签、非草稿的条目，按发布时间倒序；单条形状不对就跳过，不让整次检查失败。
+ * 只保留标签能解析成版本号的条目（过滤 assets-mov 之类的素材标签），按发布时间倒序；
+ * 单条形状不对就跳过，不让整次检查失败。更新说明从转义后的 HTML 收成纯文本。
  *
- * @param json - `/releases` 接口的响应体。
- * @returns 解析出的 Release 列表；不是数组时为空。
+ * @param feed - releases.atom 的响应文本。
+ * @returns 解析出的 Release 列表；不是 feed 时为空。
  */
-export function releasesFromJson(json: unknown): ReleaseInfo[] {
-  if (!Array.isArray(json)) return [];
+export function releasesFromAtom(feed: string): ReleaseInfo[] {
   const releases: ReleaseInfo[] = [];
-  for (const entry of json) {
-    if (entry === null || typeof entry !== 'object') continue;
-    const record = entry as Record<string, unknown>;
-    const tag = typeof record.tag_name === 'string' ? record.tag_name : '';
+  for (const match of feed.matchAll(/<entry\b[^>]*>([\s\S]*?)<\/entry>/gi)) {
+    const entry = match[1] ?? '';
+    const tag = entryTag(entry);
     if (!tag) continue;
-    const assets = Array.isArray(record.assets) ? record.assets.map(toAsset).filter((asset) => asset !== null) : [];
-    const installer = assets.find((asset) => isInstaller(asset.name));
+    const parsed = parseTag(tag);
+    if (!parsed) continue;
+    const name = installerName(parsed);
     releases.push({
       tag,
-      title: typeof record.name === 'string' && record.name ? record.name : tag,
-      publishedAt: typeof record.published_at === 'string' ? record.published_at : '',
-      notes: typeof record.body === 'string' ? record.body : '',
-      prerelease: record.prerelease === true,
-      draft: record.draft === true,
-      ...(installer ? { installer } : {}),
+      title: decodeEntities(elementText(entry, 'title')).trim() || tag,
+      publishedAt: elementText(entry, 'updated'),
+      notes: htmlToText(elementText(entry, 'content')),
+      installer: {
+        name,
+        size: 0,
+        url: `${RELEASES_DOWNLOAD_URL}/${encodeURIComponent(tag)}/${encodeURIComponent(name)}`,
+      },
     });
   }
   return releases.sort((a, b) => (a.publishedAt < b.publishedAt ? 1 : a.publishedAt > b.publishedAt ? -1 : 0));
-}
-
-/**
- * 从 Release 列表里挑出可以一键更新的最新一条。
- *
- * 跳过草稿与没有 Windows 安装包的条目：没有安装包就没法「点一下就更新」。
- *
- * @param releases - 已解析的 Release 列表。
- * @returns 最新可更新条目；没有时 null。
- */
-export function latestInstallable(releases: readonly ReleaseInfo[]): ReleaseInfo | null {
-  for (const release of releases) {
-    if (release.draft) continue;
-    if (release.installer) return release;
-  }
-  return null;
 }
