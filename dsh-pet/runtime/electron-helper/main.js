@@ -73,9 +73,12 @@ const { createNotifier } = require('./main/notify.js');
 const { createDisplaySync } = require('./main/displays.js');
 const { dshHomeDir, resolveUserDataDir } = require('./main/user-data.js');
 const { createPetStateStore, petStateFile } = require('./main/pet-state.js');
+const { createWindowsFullscreenWatch } = require('./win-fullscreen-watch.js');
 
 /** Linux 指针提供者：仅在 Linux 创建；查询失败时 get() 返回 null（调用方回退 Electron 原生 API） */
 const linuxPointer = process.platform === 'linux' ? createLinuxPointer() : null;
+/** Windows 全屏应用探测：只在 win32 创建；轮询启动后才真正拉起 PowerShell 子进程。 */
+const fullscreenWatch = process.platform === 'win32' ? createWindowsFullscreenWatch({ parentPid: process.pid }) : null;
 
 // 允许无用户手势直接播放（余额动画等）
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -119,6 +122,7 @@ function exitForDeadHost() {
   if (hostGone) return;
   hostGone = true;
   petStateStore?.flush();
+  fullscreenWatch?.stop();
   // app.exit() 跳过 before-quit：不在这里显式删图标，通知区就会留一个「鼠标划过才消失」的幽灵
   destroyTrayIcon();
   app.exit(0); // 宿主消失是"环境要求我退"，不是自身崩溃，退出码 0
@@ -255,6 +259,7 @@ const petWindows = createWindows({
   buildDeskGeometry,
   dpi,
   linuxPointer,
+  fullscreenWatch,
   helperDir: __dirname,
   isBridge: BRIDGE,
   openTarget: OPEN_TARGET,
@@ -392,6 +397,7 @@ app.on('before-quit', () => {
   petStateStore?.flush();
   areaSelect.dispose();
   petWindows.stopTaskbarWatchdog();
+  fullscreenWatch?.stop();
   destroyTrayIcon();
 });
 

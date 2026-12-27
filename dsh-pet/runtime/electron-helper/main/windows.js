@@ -7,7 +7,13 @@
  * @module dsh-pet/runtime/electron-helper/main/windows
  */
 const path = require('node:path');
-const { pointerZone, decideWindowIgnore, leavesBody, computeLinuxInputRects } = require('../pointer-target.js');
+const {
+  pointerZone,
+  decideWindowIgnore,
+  leavesBody,
+  computeLinuxInputRects,
+  spriteHitRect,
+} = require('../pointer-target.js');
 const { applySkipTaskbar } = require('../x11-taskbar.js');
 const { TOPMOST_WATCHDOG_ENABLED, TOPMOST_WATCHDOG_TICK_MS } = require('../topmost-watchdog.js');
 const { TASKBAR_WATCHDOG_TICK_MS, shouldRunTaskbarWatchdog } = require('../taskbar-watchdog.js');
@@ -23,6 +29,7 @@ const POINTER_POLL_MS = 60;
  * @param deps.buildDeskGeometry - desktop-geometry.js 的纯函数（屏幕列表 → 几何）。
  * @param deps.dpi - DPI/指针能力（petScale 与 currentPointer）。
  * @param deps.linuxPointer - Linux X11 指针与输入形状提供者；其它平台传 null。
+ * @param deps.fullscreenWatch - Windows 全屏应用探测提供者（win-fullscreen-watch.js）；其它平台传 null。
  * @param deps.helperDir - runtime/electron-helper 的绝对目录（index.html、preload.js、图标都在里面）。
  * @param deps.isBridge - 是否 bridge 模式（渲染端据此切换协议地址）。
  * @param deps.openTarget - 菜单首项的去向（desktop 唤起应用 / standalone 本机设置页 / web 站点）。
@@ -37,6 +44,7 @@ function createWindows({
   buildDeskGeometry,
   dpi,
   linuxPointer = null,
+  fullscreenWatch = null,
   helperDir,
   isBridge,
   openTarget,
@@ -141,8 +149,26 @@ function createWindows({
     win.setAlwaysOnTop(true, topmostLevel(process.platform));
   }
 
+  /** 宠物身体命中区中心（DIP）：全屏判定只看本体，透明余量不参与。 */
+  function petBodyCenter(bounds, margins) {
+    const hit = spriteHitRect(bounds, margins);
+    return { x: (hit.left + hit.right) / 2, y: (hit.top + hit.bottom) / 2 };
+  }
+
+  /** 这只宠物当前是否该因前台全屏应用而强制穿透；未启动/无样本/超时由提供者返回 false。 */
+  function isFullscreenBlocked(win, bounds) {
+    if (!fullscreenWatch || pointerFallbackPaused) return false;
+    const petBounds = bounds ?? win.getBounds();
+    return fullscreenWatch.isBlocked(petBodyCenter(petBounds, winMargins.get(win.id))) === true;
+  }
+
   /** 翻转整窗穿透的唯一出口：状态与镜像永远一起更新（穿透期间保留 forward）。 */
   function setWindowIgnore(win, ignore) {
+    if (!ignore) {
+      // 前台全屏应用在用时，渲染端/兜底通道请求的「可交互」一律让位；显示与动画不受影响。
+      if (!pointerFallbackPaused) fullscreenWatch?.start?.();
+      if (isFullscreenBlocked(win)) ignore = true;
+    }
     windowIgnore.set(win.id, ignore);
     if (linuxPointer?.setInputShape && !linuxShapeDisabled && readWindowXid(win) > 0) {
       syncWindowShape(win);
@@ -244,6 +270,7 @@ function createWindows({
       if (pointerFallbackPaused || win.isDestroyed()) return;
       const bounds = win.getBounds();
       if (bounds.width < 8 || bounds.height < 8) return; // 尺寸还没落定（首帧上报前）
+      fullscreenWatch?.start?.(); // 懒启动：冒烟/单测不跑轮询，就不会拉起探测子进程
       if (!lastShapeKey.has(win.id)) syncWindowShape(win);
       const ignoring = windowIgnore.get(win.id) !== false;
       const busy = inputBusy.get(win.id) === true;
@@ -257,7 +284,9 @@ function createWindows({
       if (!busy && leavesBody(prevZone, zone)) win.webContents.send('pet:pointer-left');
       const nextMs = !busy && zone === 'margin' ? (offBodyMs.get(win.id) ?? 0) + POINTER_POLL_MS : 0;
       offBodyMs.set(win.id, nextMs);
-      const next = decideWindowIgnore(bounds, point, ignoring, busy, nextMs, inputRegions.get(win.id), margin);
+      const next = isFullscreenBlocked(win, bounds)
+        ? true
+        : decideWindowIgnore(bounds, point, ignoring, busy, nextMs, inputRegions.get(win.id), margin);
       if (next !== ignoring) setWindowIgnore(win, next);
     }, POINTER_POLL_MS);
     return () => clearInterval(pointerTimer);
