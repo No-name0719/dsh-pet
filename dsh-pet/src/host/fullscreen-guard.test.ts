@@ -112,6 +112,27 @@ describe('fullscreenBlocksPoint', () => {
     }
   });
 
+  test('系统报告全屏但前台是最大化窗口：窗口几何优先，不触发全局让位', () => {
+    for (const state of [2, 3, 4]) {
+      const sample = sampleOf({ state, window: windowOf(primary, { zoomed: true }) });
+      assert.equal(guard.fullscreenBlocksPoint(sample, { x: 100, y: 100 }, SELF_PID), false, 'state=' + state);
+      assert.deepEqual(guard.fullscreenCoverage(sample, SELF_PID), null);
+    }
+  });
+
+  test('系统报告全屏但前台是普通窗口或桌宠自身窗口：不触发全局让位', () => {
+    const normal = sampleOf({
+      state: 2,
+      window: windowOf({ left: 100, top: 100, right: 900, bottom: 700 }),
+    });
+    assert.equal(guard.fullscreenBlocksPoint(normal, { x: 300, y: 300 }, SELF_PID), false);
+    assert.deepEqual(guard.fullscreenCoverage(normal, SELF_PID), null);
+
+    const self = sampleOf({ state: 2, window: windowOf(primary, { pid: SELF_PID }) });
+    assert.equal(guard.fullscreenBlocksPoint(self, { x: 100, y: 100 }, SELF_PID), false);
+    assert.deepEqual(guard.fullscreenCoverage(self, SELF_PID), null);
+  });
+
   test('普通通知状态（1/5/6/7）不触发系统级让位', () => {
     for (const state of [1, 5, 6, 7]) {
       const sample = sampleOf({

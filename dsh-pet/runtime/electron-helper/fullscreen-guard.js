@@ -40,11 +40,19 @@ function isFullscreenWindow(window, selfPid) {
   return !(Number.isFinite(selfPid) && selfPid > 0 && window.pid === selfPid);
 }
 
+/** 前台窗口几何是否足以证明当前不是全屏；桌面壳层、最小化/不可见窗口与非法样本都不能作为证据。 */
+function hasUsableForegroundWindow(window) {
+  if (!isRect(window)) return false;
+  if (window.shell === true || window.iconic === true) return false;
+  return window.visible !== false;
+}
+
 /**
  * 当前全屏应用占用的区域。
  *
- * 前台窗口覆盖自己所在显示器时只返回该窗口矩形（多屏时另一块屏不受影响）；系统报告全屏但拿不到
- * 可用窗口几何（演示模式等）时返回 global，所有宠物一起让位。
+ * 前台窗口覆盖自己所在显示器时只返回该窗口矩形（多屏时另一块屏不受影响）。拿不到有效的前台窗口
+ * 或显示器几何时，才用系统通知状态兜底返回 global（演示模式等系统级全屏），所有宠物一起让位；
+ * 已有明确前台窗口时不能再用粗粒度系统状态覆盖窗口证据，否则普通最大化/普通窗口也会被误判成全屏。
  *
  * @param sample - 探测样本 `{ state, window, monitor }`。
  * @param selfPid - 桌宠 helper 的进程 id；它自己的全屏框选层不算别的应用。
@@ -60,6 +68,7 @@ function fullscreenCoverage(sample, selfPid) {
       rect: { left: window.left, top: window.top, right: window.right, bottom: window.bottom },
     };
   }
+  if (monitor && hasUsableForegroundWindow(window)) return null;
   if (FULLSCREEN_NOTIFICATION_STATES.has(sample.state)) return { global: true };
   return null;
 }
